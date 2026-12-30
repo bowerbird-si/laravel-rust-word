@@ -274,19 +274,22 @@ core = false
 [[ability]]
 id = "units"
 upstream = "Physical dimensions, angle and CSS conversions"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/conversion.rs::conversions"]
 core = false
 
 [[ability]]
 id = "colours"
 upstream = "HTML and named colour conversion"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/conversion.rs::conversions"]
 core = false
 
 [[ability]]
 id = "escaping"
 upstream = "Output escaping switch and special characters"
-status = "planned"
+status = "diverged"
+reason = "Escape ordinary document and template text by default to keep XML and HTML well formed."
 core = false
 
 [[ability]]
@@ -322,25 +325,29 @@ core = false
 [[ability]]
 id = "read-docx"
 upstream = "Word 2007 loading, image options and variables"
-status = "planned"
+status = "diverged"
+reason = "Read text in Office Math paragraphs instead of dropping those runs."
 core = true
 
 [[ability]]
 id = "read-odt"
 upstream = "OpenDocument text loading"
-status = "planned"
+status = "diverged"
+reason = "Read text in tables and links and retain basic span styling."
 core = false
 
 [[ability]]
 id = "read-rtf"
 upstream = "RTF loading"
-status = "planned"
+status = "diverged"
+reason = "Read Unicode escapes and Windows code pages to preserve text."
 core = false
 
 [[ability]]
 id = "read-html"
 upstream = "Full HTML document loading"
-status = "planned"
+status = "diverged"
+reason = "Accept HTML5 input with omitted body tags, unclosed paragraphs and void elements."
 core = false
 
 [[ability]]
