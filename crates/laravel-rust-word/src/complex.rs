@@ -15,7 +15,7 @@ fn run(x: &mut String, text: &str, props: &str) -> io::Result<()> {
     Ok(())
 }
 impl Template {
-    fn patch_main(&mut self, range: Range<usize>, fragment: &str) -> io::Result<()> {
+    pub(crate) fn patch_main(&mut self, range: Range<usize>, fragment: &str) -> io::Result<()> {
         let key = &self.stories[0];
         let src = &self.parts[key];
         if src.len() - range.len() + fragment.len() > 32 << 20

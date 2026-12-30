@@ -25,3 +25,23 @@ fn scatter() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+#[test]
+fn template_chart() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("${plot}");
+    let mut t = laravel_rust_word::Template::open(&d.docx()?)?;
+    let c = Chart {
+        kind: "line".into(),
+        series: vec![Series {
+            name: String::new(),
+            categories: vec!["A".into(), "B".into()],
+            values: vec![3., 7.],
+        }],
+        ..Chart::default()
+    };
+    t.set_chart("plot", &c)?;
+    assert!(t.variables()?.is_empty());
+    let mut z = zip::ZipArchive::new(Cursor::new(t.save()?))?;
+    z.by_name("word/charts/chart1.xml")?;
+    Ok(())
+}

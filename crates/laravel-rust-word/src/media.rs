@@ -72,7 +72,7 @@ impl ImageOptions {
         format!("width:{};height:{}", dim(w, u), dim(h, v))
     }
 }
-fn add_rel(parts: &mut Parts, story: &str, target: &str) -> io::Result<String> {
+fn add_rel(parts: &mut Parts, story: &str, target: &str, kind: &str) -> io::Result<String> {
     let (dir, leaf) = story
         .rsplit_once('/')
         .map_or((String::new(), story), |(d, n)| (format!("{d}/"), n));
@@ -87,7 +87,7 @@ fn add_rel(parts: &mut Parts, story: &str, target: &str) -> io::Result<String> {
         .ok_or_else(|| invalid("relationship limit"))?;
     let rels = insert_xml(
         b,
-        &format!(r#"<Relationship Id="{id}" Type="{RELNS}/image" Target="{target}"/>"#),
+        &format!(r#"<Relationship Id="{id}" Type="{RELNS}/{kind}" Target="{target}"/>"#),
     )?;
     parts.insert(path, rels);
     Ok(id)
@@ -168,7 +168,7 @@ impl Template {
                 next.insert("[Content_Types].xml".into(), types);
                 target
             };
-            let id = add_rel(&mut next, story, &target)?;
+            let id = add_rel(&mut next, story, &target, "image")?;
             let mut replacements = HashMap::new();
             for k in names {
                 let style = options.dimensions(
@@ -191,6 +191,62 @@ impl Template {
             return Err(invalid("package limit"));
         }
         self.parts = next;
+        Ok(())
+    }
+}
+impl Template {
+    /// Replace one main-story paragraph with a chart, e.g. `t.set_chart("plot",&chart)?`.
+    pub fn set_chart(&mut self, name: &str, chart: &crate::Chart) -> io::Result<()> {
+        let main = self.stories[0].clone();
+        let doc = parse(&self.parts[&main])?;
+        let key = format!("{}{name}{}", self.left, self.right);
+        let Some(range) = doc
+            .descendants()
+            .find(|n| n.has_tag_name((WORDNS, "t")) && n.text().is_some_and(|s| s.contains(&key)))
+            .and_then(|n| n.ancestors().find(|n| n.has_tag_name((WORDNS, "p"))))
+            .map(|n| n.range())
+        else {
+            return Ok(());
+        };
+        let ids: HashSet<_> = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "docPr")
+            .filter_map(|n| n.attribute("id")?.parse::<usize>().ok())
+            .collect();
+        let dir = main
+            .rsplit_once('/')
+            .map_or(String::new(), |(d, _)| format!("{d}/"));
+        let id = (1..=ids.len() + self.parts.len() + 1)
+            .find(|n| !ids.contains(n) && !self.parts.contains_key(&format!("{dir}charts/chart{n}.xml")))
+            .ok_or_else(|| invalid("chart number"))?;
+        let target = format!("charts/chart{id}.xml");
+        let mut next = self.parts.clone();
+        let rel = add_rel(&mut next, &main, &target, "chart")?;
+        let mut safe = String::new();
+        literal(&mut safe, &format!("{dir}{target}"))?;
+        let types = insert_xml(
+            &next["[Content_Types].xml"],
+            &format!(
+                r#"<Override PartName="/{safe}" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>"#
+            ),
+        )?;
+        next.insert("[Content_Types].xml".into(), types);
+        next.insert(format!("{dir}{target}"), chart.xml()?);
+        let mut x = format!(r#"<w:p xmlns:w="{WORDNS}" xmlns:r="{RELNS}">"#);
+        chart.inline(&mut x, id);
+        x.push_str("</w:p>");
+        let x = x.replace(&format!("r:id=\"chart{id}\""), &format!("r:id=\"{rel}\""));
+        if next.len() > 4096 || next.values().map(Vec::len).sum::<usize>() + x.len() > MAX {
+            return Err(invalid("chart limit"));
+        }
+        let mut tmp = Self {
+            parts: next,
+            stories: self.stories.clone(),
+            left: self.left.clone(),
+            right: self.right.clone(),
+        };
+        tmp.patch_main(range, &x)?;
+        self.parts = tmp.parts;
         Ok(())
     }
 }

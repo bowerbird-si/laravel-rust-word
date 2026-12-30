@@ -152,6 +152,18 @@ fn observe(v: &V) -> io::Result<V> {
                         border: None,
                     },
                 )?,
+                "setChart" => t.set_chart(
+                    key,
+                    &Chart {
+                        kind: s(&op[2]).into(),
+                        series: vec![Series {
+                            name: String::new(),
+                            categories: vec!["A".into(), "B".into()],
+                            values: vec![3., 7.],
+                        }],
+                        ..Chart::default()
+                    },
+                )?,
                 "setImageValue" => {
                     let opts = &op[2];
                     let dimension = |k: &str| {
