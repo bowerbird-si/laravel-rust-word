@@ -149,3 +149,14 @@ recursively in order. TextRun.Text concatenates direct text children and ruby as
 the annotation in parentheses. It skips links and breaks. Keep its child observations
 too. Numeric-looking strings from XML may remain strings. inspect entries use their literal
 property paths. These observations measure reconstructed content, not a second serialization.
+
+### Supplemental template checks
+
+The comparison uses a trusted application callback for the XSLT case. Install Python lxml
+in the test environment or point WORD_XSLT_PYTHON at a Python interpreter with lxml.
+The callback disables external resources. No XSLT engine ships with the library.
+
+For the four malformed block observations, block-originals.json uses an absent placeholder
+to leave the original document unchanged. Run the same oracle on it to regenerate
+block-observations.json. The comparison replaces only complete marker paragraphs and
+the content between them, then checks the entire result, including the other stories.

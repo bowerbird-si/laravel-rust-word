@@ -599,6 +599,29 @@ fn observe(v: &V) -> io::Result<V> {
                 "deleteBlock" => {
                     t.clone_block(key, 0, false)?;
                 }
+                "applyXslStyleSheet" => t.transform_stories(|xml| {
+                    use std::{
+                        io::Write,
+                        process::{Command, Stdio},
+                    };
+                    let python = std::env::var("WORD_XSLT_PYTHON").unwrap_or_else(|_| "python3".into());
+                    let adapter = std::env::var("WORD_XSLT_ADAPTER").map_err(io::Error::other)?;
+                    let mut child = Command::new(python)
+                        .args([adapter.as_str(), key])
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .spawn()?;
+                    child
+                        .stdin
+                        .take()
+                        .ok_or_else(|| io::Error::other("no stdin"))?
+                        .write_all(xml.as_bytes())?;
+                    let out = child.wait_with_output()?;
+                    if !out.status.success() {
+                        return Err(io::Error::other("XSLT adapter failed"));
+                    }
+                    String::from_utf8(out.stdout).map_err(io::Error::other)
+                })?,
                 _ => return Ok(json!({"unsupported":true})),
             }
         }

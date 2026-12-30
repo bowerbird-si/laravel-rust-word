@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import standard_tables, difference, literal_clone
+from corrections import standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -380,12 +380,13 @@ def prepare(c, file):
 def run(lang, cases, expected, report, samples):
     command = (["cargo", "test", "--quiet", "--test", "observe", "--", "--ignored", "--nocapture"]
                if lang == "rust" else ["go", "test", "-count=1", "-run", "^TestObserve$", "-v", "."])
+    originals = {v["id"]:v["out"] for v in json.loads((ROOT/"block-observations.json").read_text())["cases"]}
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)
         recipes = path / "input"
         prepared = [prepare(c, path / str(i)) for i, c in enumerate(cases)]
         recipes.write_text("".join(json.dumps(rec) + "\n" for rec, _ in prepared))
-        result = subprocess.run(command, env={**os.environ, "WORD_RECIPES": str(recipes)}, stdout=subprocess.PIPE,
+        result = subprocess.run(command, env={**os.environ, "WORD_RECIPES": str(recipes),"WORD_XSLT_ADAPTER":str(ROOT/"xslt.py")}, stdout=subprocess.PIPE,
                                 text=True)
         if result.returncode:
             raise RuntimeError(result.stdout[-1500:])
@@ -393,14 +394,14 @@ def run(lang, cases, expected, report, samples):
         for idx, (case, item, meta) in enumerate(zip(cases, prepared, outputs, strict=True)):
             rec, gaps = item
             file = Path(rec["out"])
-            want = expected[case["id"]]
+            want, block_rules = block_range(case,expected[case["id"]],originals.get(case["id"]))
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
             if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
-            rules = standard_tables(want) + clone_rules
+            rules = standard_tables(want) + clone_rules + block_rules
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

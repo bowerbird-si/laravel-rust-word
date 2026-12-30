@@ -154,3 +154,36 @@ def literal_clone(case, expected):
                     counts.update(macro.findall(t[2]))
     expected["after"] = dict(counts)
     return ["literal-block-delimiters"]
+
+
+def block_range(case, expected, original):
+    """Use a separate unedited observation when the invalid reference has no tree."""
+    import copy
+    import xml.etree.ElementTree as ET
+    if expected != {"error":"UnexpectedValueException"} or not original:
+        return expected, []
+    ops = case.get("template",[])
+    if len(ops)!=1 or ops[0][0] not in ("replaceBlock","deleteBlock"):
+        return expected, []
+    op, key, *args = ops[0]
+    result = copy.deepcopy(original)
+    body = result["parts"]["word/document.xml"][1]
+    def marker(pos):
+        return [i for i,p in enumerate(body[2:],2) if p == ["w:p",[],["w:pPr",[]],
+                ["w:r",[],["w:rPr",[]],["w:t",[],pos]]]]
+    left,right=marker("${"+key+"}"),marker("${/"+key+"}")
+    if len(left)!=1 or len(right)!=1 or left[0]>=right[0]:
+        return expected, []
+    nodes=[]
+    if op=="replaceBlock":
+        wrapper = ET.fromstring('<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+args[0]+'</root>')
+        def plain(el):
+            if el.attrib or el.tag.split("}")[-1] not in ("p","r","t"):
+                raise ValueError("expected plain replacement")
+            return ["w:"+el.tag.split("}")[-1],[],*([el.text] if el.text else []),*[plain(c) for c in el]]
+        nodes=[plain(c) for c in wrapper]
+    body[left[0]:right[0]+1]=nodes
+    if "${" in str(result["parts"]):
+        return expected, []
+    result["after"]=[]
+    return result, ["block-range"]

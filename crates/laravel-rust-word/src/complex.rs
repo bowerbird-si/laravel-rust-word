@@ -64,7 +64,15 @@ impl Template {
             font(&mut props, &style)?;
             run(&mut x, text, &props)?;
             if !after.is_empty() {
-                run(&mut x, after, original)?
+                run(
+                    &mut x,
+                    after,
+                    if matches!(original, "<w:rPr></w:rPr>" | "<w:rPr/>") {
+                        ""
+                    } else {
+                        original
+                    },
+                )?
             }
             let range = parent.range();
             return self.patch_main(range, &x);
