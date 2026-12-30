@@ -61,6 +61,8 @@ impl Format {
 /// Reusable writer. Caching stages the completed file on disk before delivery.
 #[derive(Default, Debug, Clone)]
 pub struct Writer {
+    /// Options when writing HTML.
+    pub html: crate::HtmlOptions,
     /// Output format.
     pub format: Format,
     /// Use temporary storage during delivery.
@@ -75,7 +77,7 @@ impl Writer {
         let data = match self.format {
             Format::Word2007 => d.docx()?,
             Format::ODText => d.odt()?,
-            Format::Html => d.html()?.into_bytes(),
+            Format::Html => d.html_with(&self.html)?.into_bytes(),
             Format::Rtf => d.rtf()?.into_bytes(),
             Format::MsDoc => return Err(invalid("read-only format")),
         };

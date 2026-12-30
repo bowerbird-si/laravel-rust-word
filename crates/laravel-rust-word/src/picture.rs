@@ -35,7 +35,7 @@ pub struct Picture {
     /// Use absolute placement in a header.
     pub watermark: bool,
     data: Arc<[u8]>,
-    kind: &'static str,
+    pub(crate) kind: &'static str,
     width: u32,
     height: u32,
 }

@@ -62,7 +62,9 @@ pub use picture::{Frame, Picture};
 mod parts;
 mod template;
 pub use template::Template;
+mod export;
 mod html;
+pub use export::HtmlOptions;
 mod reader;
 pub use reader::ReadOptions;
 

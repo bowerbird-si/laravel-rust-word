@@ -318,3 +318,69 @@ def word_reader(case,expected):
         if len(section)>2:
             adjust(section[2],out.get("Elements",[]))
     return expected,sorted(rules)
+
+
+def html_writer(case,expected):
+    """Add omitted body values to their exact parent in a reference HTML tree."""
+    if case.get("format")!="HTML" or case.get("read") or not isinstance(expected,list):
+        return []
+    rules=set()
+    def paragraph(n):
+        k,a,children=(n+[[],[]])[:3]
+        if k=="Field":
+            return None
+        if k=="Link":
+            return ["p",[],["a",{"href":a[0]}]+([a[1]] if a[1].strip() else [])]
+        if k=="ListItem":
+            return ["p",[]]+([a[0]] if a[0] else [])
+        if k=="Image":
+            width=a[1].get("width",6) if len(a)>1 else 6
+            return ["p",[],["img",{"border":"0","src":"data:image/png","style":{"width":f"{width:g}px","height":f"{width/2:g}px"}}]]
+        if k in ("Text","TextRun"):
+            items=children if k=="TextRun" else [n]
+            align=a[0].get("alignment","") if k=="TextRun" else ""
+            p=["p",{"style":{"text-align":{"start":"left","end":"right"}.get(align,align)}} if align else []]
+            for item in items:
+                if item[0]=="TextBreak":
+                    for _ in range(item[1][0]):
+                        p.extend([["br",[]],"\n"])
+                else:
+                    text,f=item[1][:2]
+                    style={"font-size":f'{f["size"]}pt',"color":"#"+f["color"]}
+                    for key,prop,value in [("bold","font-weight","bold"),("italic","font-style","italic"),("hidden","display","none"),("rtl","direction","rtl")]:
+                        if f.get(key):
+                            style[prop]=value
+                    p.append(["span",{"style":style},text or "\xa0"])
+            return p
+        raise ValueError("unhandled HTML text box content")
+    def adjust(nodes,parent):
+        index=2
+        for n in nodes:
+            kind,args,children=(n+[[],[]])[:3]
+            if kind in ("Header","Footer","Field"):
+                continue
+            if kind=="Formula" and args[0][0]=="fraction":
+                _,num,den=args[0]
+                parent.insert(index,["math",{"alttext":f"{num}/{den}"},["mfrac",[],["mn",[],str(num)],["mn",[],str(den)]]])
+                rules.add("html-mathml")
+            if kind=="TextBox":
+                parent.insert(index,["div",[],*[p for child in children if (p:=paragraph(child)) is not None]])
+                rules.add("html-text-box")
+            if index>=len(parent):
+                return
+            node=parent[index]
+            if kind=="Table" and node[0]=="table":
+                for row,tr in zip(children,node[2:]):
+                    for cell,td in zip(row[2],tr[2:]):
+                        adjust(cell[2],td)
+            if kind in ("Text","TextRun") and node[0]=="p":
+                texts=[c[1][0] for c in children if c[0]=="Text"] if kind=="TextRun" else [args[0]]
+                for text,span in zip(texts,(s for s in node[2:] if isinstance(s,list) and s[0]=="span")):
+                    if text and (not text.strip() or text=="0") and span[2:]==["\xa0"]:
+                        span[2]=text
+                        rules.add("html-literal-text")
+            index+=1
+    for s,div in zip(case.get("nodes",[]),expected[2:]):
+        if div[0]=="div":
+            adjust(s[2],div)
+    return sorted(rules)

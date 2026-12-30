@@ -844,6 +844,11 @@ fn observe(v: &V) -> io::Result<V> {
         t.save()?
     } else {
         let writer = laravel_rust_word::Writer {
+            html: laravel_rust_word::HtmlOptions {
+                generic_font: s(&v["writer"]["defaultGenericFont"]).into(),
+                white_space: s(&v["writer"]["defaultWhiteSpace"]).into(),
+                ..Default::default()
+            },
             format: s(&v["format"]).parse()?,
             use_disk_caching: v["writer"]["useDiskCaching"] == true,
             directory: None,

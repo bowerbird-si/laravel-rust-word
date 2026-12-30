@@ -750,3 +750,38 @@ upstream = "Word2007 read-inline-breaks"
 status = "diverged"
 reason = "Reads more than PHP. Keep inline line breaks produced as runs by the Word writer."
 core = false
+
+[[ability]]
+id = "html-mathml"
+upstream = "HTML html-mathml"
+status = "diverged"
+reason = "Writes more than PHP. Export MathML with readable alternative text."
+core = false
+
+[[ability]]
+id = "html-text-box"
+upstream = "HTML html-text-box"
+status = "diverged"
+reason = "Writes more than PHP. Keep the contents of text boxes in a div."
+core = false
+
+[[ability]]
+id = "html-literal-text"
+upstream = "HTML html-literal-text"
+status = "diverged"
+reason = "Writes more than PHP. Keep zero and literal spacing instead of substituting a nonbreaking space."
+core = false
+
+[[ability]]
+id = "html-running-stories"
+upstream = "HTML html-running-stories"
+status = "diverged"
+reason = "Writes more than PHP. Include optional header and footer elements only on request."
+core = false
+
+[[ability]]
+id = "html-field-results"
+upstream = "HTML html-field-results"
+status = "diverged"
+reason = "Writes more than PHP. Write the stored result of a field when available. Omit instructions and uncalculated page numbers."
+core = false

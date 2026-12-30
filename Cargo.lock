@@ -2191,6 +2191,7 @@ dependencies = [
 name = "laravel-rust-word"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "cfb 0.12.1",
  "ego-tree",
  "encoding_rs",

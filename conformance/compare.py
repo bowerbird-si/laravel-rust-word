@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -57,7 +57,10 @@ def project(el, links):
     for child in el:
         if qname(child.tag) not in "w:nsid text:sequence-decls Application dcterms:created dcterms:modified dc:date meta:creation-date meta:generator w:clrSchemeMapping w:rsids c:printSettings".split():
             out.append(project(child, links))
-        add(child.tail)
+        if name=="p" and child.tag=="br" and child.tail=="\n":
+            out.append(child.tail)
+        else:
+            add(child.tail)
     return out
 
 
@@ -134,6 +137,14 @@ def html(file):
     text = file.read_text().split("<body>", 1)[1].split("</body>", 1)[0].replace("<br>", "<br/>")
     root = ET.fromstring("<body>" + text + "</body>")
     for el in root.iter():
+        if el.tag=="img" and el.get("src","").startswith("data:"):
+            import base64
+            url,data=el.get("src").split(",",1)
+            if not base64.b64decode(data,validate=True):
+                raise ValueError("empty embedded image")
+            el.set("src",url.split(";")[0])
+        if "data-phpword-prop" in el.attrib:
+            el.attrib["data-phpword-prop"]=json.loads(el.get("data-phpword-prop"))
         if "style" in el.attrib:
             el.attrib["style"] = dict(item.split(":", 1) for item in el.attrib["style"].split(";") if item)
     return project(root, {})
@@ -280,6 +291,9 @@ def prepare(c, file):
         if c["binary"] not in ("ink.doc", "lake.doc", "lines.doc"):
             raise ValueError("unexpected binary")
         rec["binary"] = str(ROOT / "cases" / c["binary"])
+    if "writer" in c:
+        options=c["writer"]
+        rec["writer"]={**options,"html":{"genericFont":options.get("defaultGenericFont",""),"whiteSpace":options.get("defaultWhiteSpace","")}}
     if "template" in c:
         rec["template"] = []
         for op in c["template"]:
@@ -544,7 +558,7 @@ def run(lang, cases, expected, report, samples):
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             want,read_rules=word_reader(case,want)
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)
