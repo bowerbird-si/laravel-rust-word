@@ -72,15 +72,17 @@ impl Template {
             }
             if self.stories.contains(n) || key.starts_with("word/") && key.ends_with(".xml") {
                 let mut instruction = String::new();
-                for node in crate::template::parse(b)?
-                    .descendants()
-                    .filter(|n| n.tag_name().namespace() == Some(crate::parts::WORDNS))
-                {
+                for node in crate::template::parse(b)?.descendants().filter(|n| {
+                    matches!(
+                        n.tag_name().namespace(),
+                        Some(crate::parts::WORDNS | "http://purl.oclc.org/ooxml/wordprocessingml/main")
+                    )
+                }) {
                     match node.tag_name().name() {
                         "altChunk" => return Err(reject()),
                         "fldSimple" => {
                             if restricted_field(
-                                node.attribute((crate::parts::WORDNS, "instr"))
+                                node.attribute((node.tag_name().namespace().unwrap_or_default(), "instr"))
                                     .unwrap_or_default(),
                             ) {
                                 return Err(reject());
@@ -129,13 +131,14 @@ impl Template {
     }
 }
 
-fn restricted_field(code: &str) -> bool {
+pub(crate) fn restricted_field(code: &str) -> bool {
     matches!(
-        code.split_whitespace()
+        code.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\\'))
+            .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\\'))
             .next()
             .unwrap_or_default()
             .to_ascii_uppercase()
             .as_str(),
-        "DDE" | "DDEAUTO" | "INCLUDE" | "INCLUDETEXT" | "INCLUDEPICTURE"
+        "LINK" | "IMPORT" | "DATABASE" | "DDE" | "DDEAUTO" | "INCLUDE" | "INCLUDETEXT" | "INCLUDEPICTURE"
     )
 }

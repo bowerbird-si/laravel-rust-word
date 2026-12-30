@@ -233,7 +233,11 @@ fn imported_fields() -> std::io::Result<()> {
         let written = unpack(&d.docx()?, Default::default())?;
         let out = String::from_utf8_lossy(&written[key]);
         let active = code == "DDE" || code.starts_with("INCLUDE");
-        let keep = !active && !matches!(code, "CUSTOM" | "FILENAME" | "HYPERLINK file:example");
+        let keep = !active
+            && !matches!(
+                code,
+                "REF x" | "PAGEREF x" | "CUSTOM" | "FILENAME" | "HYPERLINK file:example"
+            );
         assert_eq!(out.contains("instrText"), keep, "{code}");
         assert_eq!(out.matches("STORED").count(), 1);
         assert_eq!(
@@ -244,6 +248,12 @@ fn imported_fields() -> std::io::Result<()> {
     }
     for part in [
         "<w:altChunk/>",
+        "<w:instrText>IMPORT path</w:instrText>",
+        "<w:instrText>DATABASE</w:instrText>",
+        "<w:instrText>LINK</w:instrText>",
+        "<w:instrText>\"DDEAUTO\"</w:instrText>",
+        "<w:instrText>DDEAUTO\\* MERGEFORMAT</w:instrText>",
+        "<s:fldSimple xmlns:s=\"http://purl.oclc.org/ooxml/wordprocessingml/main\" s:instr=\"LINK\"/>",
         r#"<w:fldSimple w:instr="DDEAUTO"/>"#,
         "<w:instrText>INCLUDE</w:instrText><w:instrText>TEXT</w:instrText>",
     ] {

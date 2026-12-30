@@ -60,6 +60,8 @@ impl Link {
 }
 #[derive(Default)]
 pub(crate) struct Story {
+    pub run_index: usize,
+    pub comment_ends: std::collections::HashMap<usize, Vec<usize>>,
     pub headings: Vec<crate::toc::Heading>,
     pub annotations: Option<Box<crate::notes::Annotations>>,
     pub mark_id: usize,

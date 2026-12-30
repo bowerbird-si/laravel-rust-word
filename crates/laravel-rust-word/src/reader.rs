@@ -182,7 +182,13 @@ struct Ref {
     external: bool,
 }
 type Refs = HashMap<String, Ref>;
+#[derive(Default)]
+struct FieldState {
+    result: bool,
+    hidden: bool,
+}
 struct Input<'a> {
+    fields: Vec<FieldState>,
     t: &'a Template,
     skip: bool,
     budget: crate::limits::Budget,
@@ -266,6 +272,7 @@ impl<'a> Input<'a> {
             if !self.t.parts.contains_key(&rel.target) {
                 continue;
             }
+            self.fields.clear();
             let (doc, links) = self.part(&rel.target)?;
             for n in doc
                 .root_element()
@@ -366,6 +373,7 @@ impl<'a> Input<'a> {
         }
         let mut starts = HashMap::new();
         let mut field = String::new();
+        let mut flat = !self.fields.is_empty();
         let mut field_start = 0;
         let mut simple_end = 0;
         let mut items = Vec::new();
@@ -376,6 +384,13 @@ impl<'a> Input<'a> {
                 simple_end = 0;
             }
             if item.has_tag_name((WORDNS, "fldSimple")) {
+                if !self.fields.is_empty() || simple_end != 0 {
+                    flat = true;
+                    field.clear();
+                    simple_end = simple_end.max(item.range().end);
+                    continue;
+                }
+                flat = false;
                 field_start = p.runs.len();
                 simple_end = item.range().end;
                 let code = value(item, "instr");
@@ -453,12 +468,37 @@ impl<'a> Input<'a> {
                         continue;
                     }
                     "fldChar" => {
-                        if value(c, "fldCharType") == "end" {
-                            p.finish_field(&mut field, field_start);
+                        match value(c, "fldCharType") {
+                            "begin" => {
+                                flat = !self.fields.is_empty() || simple_end != 0;
+                                if flat {
+                                    field.clear();
+                                }
+                                let hidden = self.fields.last().is_some_and(|s| s.hidden || !s.result);
+                                self.fields.push(FieldState {
+                                    hidden,
+                                    result: false,
+                                });
+                            }
+                            "separate" => {
+                                if let Some(v) = self.fields.last_mut() {
+                                    v.result = true;
+                                }
+                            }
+                            "end" => {
+                                self.fields.pop();
+                                if self.fields.is_empty() {
+                                    p.finish_field(&mut field, field_start);
+                                }
+                            }
+                            _ => {}
                         }
                         continue;
                     }
                     "instrText" => {
+                        if flat && !self.fields.is_empty() {
+                            continue;
+                        }
                         if field.is_empty() {
                             field_start = p.runs.len();
                         }
@@ -507,7 +547,7 @@ impl<'a> Input<'a> {
                         }
                         continue;
                     }
-                    "pict" | "drawing" => {
+                    "pict" | "drawing" if allow_notes => {
                         let mut inner = Vec::new();
                         collect(c, &["txbxContent"], &mut inner);
                         let mut found = false;
@@ -571,6 +611,13 @@ impl<'a> Input<'a> {
                     }
                     _ => continue,
                 };
+                if self
+                    .fields
+                    .last()
+                    .is_some_and(|v| v.hidden || !v.result && simple_end != 0)
+                {
+                    continue;
+                }
                 p.push(text, f.clone());
                 if let Some(r) = p.runs.last_mut() {
                     if let Some(l) = link {
@@ -604,7 +651,7 @@ impl<'a> Input<'a> {
                 }
             }
         }
-        if !field.is_empty() {
+        if self.fields.is_empty() && !field.is_empty() {
             p.finish_field(&mut field, field_start);
         }
         Ok(p)
@@ -671,6 +718,7 @@ impl ReadOptions {
         d.properties.read(t.parts.get("docProps/core.xml"))?;
         d.properties.read(t.parts.get("docProps/app.xml"))?;
         let mut source = Input {
+            fields: Vec::new(),
             t: &t,
             budget: crate::limits::Budget::new(self.limits),
             skip: self.skip_images,
@@ -705,6 +753,7 @@ impl ReadOptions {
                         .and_then(|id| refs.get(id))
                         .filter(|r| !r.external)
                     {
+                        let saved = std::mem::take(&mut source.fields);
                         let (part, rels) = source.part(&rel.target)?;
                         s.set_story(
                             item.tag_name().name() == "footerReference",
@@ -714,6 +763,7 @@ impl ReadOptions {
                             },
                             source.blocks(part.root_element(), &rels)?,
                         )?;
+                        source.fields = saved;
                     }
                 }
                 d.sections.push(std::mem::take(&mut s));
@@ -784,14 +834,39 @@ impl Paragraph {
                 }
             }
         };
+        let format = self.format.clone();
+        let style = self.style.clone();
+        let copied = style.as_ref().map_or(0, String::len)
+            + format.alignment.len()
+            + format.text_alignment.len()
+            + format.line_rule.len()
+            + format.fill.len()
+            + format.border_bottom_color.len();
+        budget.charge(0, copied.saturating_mul(self.pending.len() * 2))?;
+        let fragment = || {
+            let mut p = Self {
+                style: style.clone(),
+                format: format.clone(),
+                ..Default::default()
+            };
+            p.format.page_break_before = false;
+            p
+        };
         let mut runs = std::mem::take(&mut self.runs).into_iter();
         let mut start = 0;
-        for (at, item) in std::mem::take(&mut self.pending) {
+        for (at, mut item) in std::mem::take(&mut self.pending) {
             if at > start {
                 budget.charge(1, 0)?;
                 self.runs = runs.by_ref().take(at - start).collect();
                 set_fields(&mut self, start);
-                out.push(std::mem::take(&mut self));
+                out.push(std::mem::replace(&mut self, fragment()));
+            }
+            item.style = style.clone();
+            item.format = self.format.clone();
+            if at == 0 && start == 0 {
+                item.list = self.list.take();
+                item.bookmark = std::mem::take(&mut self.bookmark);
+                self.format.page_break_before = false;
             }
             out.push(item);
             start = at;
@@ -818,13 +893,12 @@ impl Paragraph {
 }
 
 fn live_field(code: &str) -> bool {
-    if code.contains(['{', '}']) {
+    if crate::files::restricted_field(code) || code.contains(['{', '}']) {
         return false;
     }
     let mut words = code.split_whitespace();
     match words.next().unwrap_or_default().to_ascii_uppercase().as_str() {
-        "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "DATE" | "TIME" | "REF" | "PAGEREF" | "SEQ" | "TOC"
-        | "STYLEREF" => true,
+        "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "DATE" | "TIME" | "SEQ" | "TOC" | "STYLEREF" => true,
         "HYPERLINK" => {
             let Some(raw) = words.next() else { return false };
             let target = raw

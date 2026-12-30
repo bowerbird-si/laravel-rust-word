@@ -4,7 +4,7 @@ use crate::{
     link::Story,
     parts::*,
 };
-use std::{collections::HashMap, io};
+use std::io;
 /// Inline reference to an editable story.
 #[derive(Clone, Debug, Default)]
 pub struct Note {
@@ -132,10 +132,11 @@ impl Annotations {
 }
 impl Story {
     pub(crate) fn runs(&mut self, x: &mut String, runs: &[Run]) -> io::Result<()> {
-        let mut ends: HashMap<usize, Vec<usize>> = HashMap::new();
-        for (index, r) in runs.iter().enumerate() {
+        for r in runs {
+            let index = self.run_index;
+            self.run_index += 1;
             if let Some(c) = &r.comment {
-                if c.span > runs.len() - index {
+                if c.span > 1_000_000 {
                     return Err(invalid("invalid comment range"));
                 }
                 let part = &mut self
@@ -144,7 +145,10 @@ impl Story {
                     .ok_or_else(|| invalid("comment outside body"))?
                     .comments;
                 let id = part.start("comment")?;
-                ends.entry(index + c.span.max(1) - 1).or_default().push(id);
+                self.comment_ends
+                    .entry(index + c.span.max(1) - 1)
+                    .or_default()
+                    .push(id);
                 x.push_str(&format!(r#"<w:commentRangeStart w:id="{id}"/>"#));
                 let y = &mut part.body;
                 y.push_str(&format!(r#"<w:comment w:id="{id}" w:author=""#));
@@ -185,7 +189,7 @@ impl Story {
             } else {
                 crate::docx::run(x, r, self)?;
             }
-            for id in ends.remove(&index).into_iter().flatten() {
+            for id in self.comment_ends.remove(&index).into_iter().flatten() {
                 x.push_str(&format!(
                     r#"<w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r>"#
                 ));

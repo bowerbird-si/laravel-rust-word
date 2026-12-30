@@ -409,6 +409,9 @@ impl Document {
                 r#"<Override PartName="/word/numbering.xml" ContentType="{CONTENTTYPE}numbering+xml"/>"#
             ));
         }
+        if !story.comment_ends.is_empty() {
+            return Err(invalid("invalid comment range"));
+        }
         if let Some(a) = story.annotations {
             a.write(&mut parts, &mut rels, &mut types);
         }
