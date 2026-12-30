@@ -267,6 +267,9 @@ impl<'a> Odf<'a> {
                         self.body
                             .push_str(r#"<table:table-cell office:value-type="string">"#);
                         self.blocks(&c.content, true, depth + 1)?;
+                        if c.content.last().is_some_and(|p| p.table.is_some()) {
+                            self.body.push_str(r#"<text:p text:style-name="Standard"/>"#);
+                        }
                         self.body.push_str("</table:table-cell>");
                     }
                     self.body.push_str("</table:table-row>");
@@ -314,7 +317,7 @@ impl<'a> Odf<'a> {
                 };
                 x.push_str(&format!(r#"<text:h text:outline-level="{n}" text:style-name="{style}{n}"><text:span text:style-name="{name}">"#));
                 for r in &p.runs {
-                    literal(x, &r.text)?;
+                    od_text(x, &r.text)?;
                 }
                 x.push_str("</text:span></text:h>");
                 continue;
@@ -365,9 +368,8 @@ impl<'a> Odf<'a> {
             self.body.push_str("</text:p>");
             if rich {
                 let count = p.runs.iter().filter(|r| !r.line_break).count();
-                self.para += count;
-                if cell {
-                    self.index += count;
+                if !cell {
+                    self.para += count;
                 }
             }
         }

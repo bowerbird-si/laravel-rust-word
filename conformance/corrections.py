@@ -516,14 +516,14 @@ def od_writer(case,expected):
     rules=set()
     def parts(value):
         output=[]
-        for token in re.split(r"( +|\t|\n)",value):
+        for token in re.split(r"( {2,}|^ | $|(?<=[\t\n]) |\t|\n)",value):
             if not token:
                 continue
             if token=="\n":
                 output.append(["text:line-break",[]])
             elif token=="\t":
                 output.append(["text:tab",[]])
-            elif token.startswith(" "):
+            elif token.strip(" ")=="":
                 if len(token)>1:
                     output.append(["text:s",{"text:c":str(len(token))}])
                 else:
@@ -602,6 +602,11 @@ def od_writer(case,expected):
     def visit(node):
         if not isinstance(node,list):
             return
+        if node[0]=="text:span" and isinstance(node[1],dict) and node[1].get("text:style-name","").startswith(("Heading_","Title")) and len(node)==3 and isinstance(node[2],str):
+            segments=parts(node[2])
+            if segments!=node[2:]:
+                node[2:]=segments
+                rules.add("odt-heading-spacing")
         if node[0]=="text:span" and any(isinstance(v,str) and "\n" in v for v in node[2:]):
             output=[]
             for v in node[2:]:

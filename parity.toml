@@ -876,3 +876,10 @@ upstream = "OpenDocument odt-literal-newline"
 status = "diverged"
 reason = "Writes more than PHP. Preserve embedded newlines using explicit line breaks."
 core = false
+
+[[ability]]
+id = "odt-heading-spacing"
+upstream = "OpenDocument heading text"
+status = "diverged"
+reason = "Writes more than PHP. Preserve tabs, repeated spaces and line breaks in headings with OpenDocument elements."
+core = false
