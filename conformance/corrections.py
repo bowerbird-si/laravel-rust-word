@@ -355,7 +355,38 @@ def html_writer(case,expected):
                     p.append(["span",{"style":style}]+([text] if text else ["\xa0"] if len(items)==1 else []))
             return p
         raise ValueError("unhandled HTML text box content")
+    def lists(parent,positions):
+        if not positions:
+            return
+        rules.add("html-real-list")
+        items=parent[2:]
+        del parent[2:]
+        stack=[]
+        last=None
+        for index,node in enumerate(items,2):
+            if index not in positions:
+                stack.clear()
+                parent.append(node)
+                continue
+            args=positions[index]
+            preset=args[3].get("listType",0) if len(args)>3 else 0
+            depth=args[1]+1
+            if last!=preset:
+                stack.clear()
+            last=preset
+            del stack[depth:]
+            if len(stack)==depth:
+                stack[-1].append(["li",[]])
+            while len(stack)<depth:
+                i=len(stack)
+                tag="ol" if preset in (8,9) or preset==7 and i==0 else "ul"
+                attrs={"type":"1ai"[i%3]} if preset==9 and i%3 else []
+                container=[tag,attrs,["li",[]]]
+                (stack[-1][-1] if stack else parent).append(container)
+                stack.append(container)
+            stack[-1][-1].append(node)
     def adjust(nodes,parent):
+        positions={}
         index=2
         for n in nodes:
             kind,args,children=(n+[[],[]])[:3]
@@ -367,10 +398,13 @@ def html_writer(case,expected):
                 rules.add("html-mathml")
             if kind=="TextBox":
                 parent.insert(index,["div",[],*[p for child in children if (p:=paragraph(child)) is not None]])
+                lists(parent[index],{i+2:child[1] for i,child in enumerate(c for c in children if c[0]!="Field") if child[0]=="ListItem"})
                 rules.add("html-text-box")
             if index>=len(parent):
                 return
             node=parent[index]
+            if kind=="ListItem" and node[0]=="p":
+                positions[index]=args
             if kind=="Table" and node[0]=="table":
                 for row,tr in zip(children,node[2:]):
                     for cell,td in zip(row[2],tr[2:]):
@@ -382,6 +416,7 @@ def html_writer(case,expected):
                         span[2]=text
                         rules.add("html-literal-text")
             index+=1
+        lists(parent,positions)
     if any(n[0] in ("Footnote","Endnote") for s in case.get("nodes",[]) for block in s[2] if block[0]=="TextRun" for n in block[2]):
         for i,item in enumerate(expected[2:]):
             if item==["hr",[]]:
@@ -457,6 +492,9 @@ def html_reader(case,want):
         item={"kind":"TextRun","Text":"".join(r["Text"] for r in runs if r["kind"]=="Text")}
         if runs:
             item["Elements"]=runs
+        if k=="ListItem":
+            item.update(kind="ListItemRun",Depth=str(a[1]))
+            rules.add("html-real-list")
         return [item]
     def adjust(nodes,items):
         pos=0
@@ -480,6 +518,7 @@ def html_reader(case,want):
                 for row,r in zip(children,item.get("Rows",[])):
                     for cell,c in zip(row[2],r.get("Cells",[])):
                         adjust(cell[2],c.get("Elements",[]))
+            list_level=args[1] if kind=="ListItem" else None
             if kind in ("Title","ListItem"):
                 if item["kind"]=="Text" and "\n" in args[0] and item["Text"]==args[0].replace("\n",""):
                     item["Text"]=args[0]
@@ -503,6 +542,9 @@ def html_reader(case,want):
                     rules.add("read-html-newlines")
             if before==item.get("Text"):
                 item["Text"]="".join(v.get("Text","") for v in runs if v["kind"]=="Text")
+            if list_level is not None:
+                item.update(kind="ListItemRun",Depth=str(list_level))
+                rules.add("html-real-list")
     for section,s in zip(case["nodes"],want.get("Sections",[])):
         adjust(section[2],s.get("Elements",[]))
     return sorted(rules)

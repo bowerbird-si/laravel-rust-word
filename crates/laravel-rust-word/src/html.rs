@@ -341,13 +341,28 @@ impl Import<'_, '_> {
             }
             match tag {
                 "head" | "script" | "style" | "template" | "iframe" | "object" => return Ok(()),
+                "li" if n.children().take(2).count() == 1
+                    && n.first_child()
+                        .and_then(ElementRef::wrap)
+                        .is_some_and(|c| matches!(c.value().name(), "ol" | "ul")) =>
+                {
+                    block = true;
+                    *at = None;
+                }
                 "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                     if css.replace(' ', "").contains("page-break-after:always") {
                         page_after = true;
                     }
                     block = true;
-                    *at = Some(s.paragraphs.len());
-                    let p = s.paragraph();
+                    let reuse = tag == "p"
+                        && n.prev_sibling().is_none()
+                        && n.parent()
+                            .and_then(ElementRef::wrap)
+                            .is_some_and(|c| c.value().name() == "li");
+                    if !reuse {
+                        *at = None;
+                    }
+                    let p = ensure(s, at);
                     if let Some(num) = tag.strip_prefix('h') {
                         p.style = Some(format!("Heading{num}"));
                     }

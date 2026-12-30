@@ -51,13 +51,13 @@ impl Document {
             x.push_str(&format!(r#"<div style="page:page{}">"#, i + 1));
             if o.include_headers_and_footers && !s.header.is_empty() {
                 x.push_str("<header>");
-                blocks(&mut x, &s.header, &mut notes, 0)?;
+                blocks(&mut x, &s.header, &mut notes, &self.numbering, 0)?;
                 x.push_str("</header>");
             }
-            blocks(&mut x, &s.paragraphs, &mut notes, 0)?;
+            blocks(&mut x, &s.paragraphs, &mut notes, &self.numbering, 0)?;
             if o.include_headers_and_footers && !s.footer.is_empty() {
                 x.push_str("<footer>");
-                blocks(&mut x, &s.footer, &mut notes, 0)?;
+                blocks(&mut x, &s.footer, &mut notes, &self.numbering, 0)?;
                 x.push_str("</footer>");
             }
             x.push_str("</div>");
@@ -89,18 +89,71 @@ fn blocks<'a>(
     x: &mut String,
     ps: &'a [Paragraph],
     notes: &mut Vec<&'a Note>,
+    numbers: &[crate::Numbering],
     depth: usize,
 ) -> io::Result<()> {
     if depth > 30 {
         return Err(invalid("HTML depth"));
     }
+    let mut tags = Vec::new();
+    let mut previous = None;
     for p in ps {
+        if p.field.is_some() && p.runs.is_empty() {
+            continue;
+        }
+        let item = p.list.as_ref();
+        let key = item.map(|v| (v.preset, v.name.as_str()));
+        let target = item.map_or(0, |v| usize::from(v.level) + 1);
+        if target > 9 {
+            return Err(invalid("invalid list depth"));
+        }
+        let keep = if previous == key { target } else { 0 };
+        while tags.len() > keep {
+            if let Some(tag) = tags.pop() {
+                x.push_str(&format!("</li></{tag}>"));
+            }
+        }
+        if let Some(item) = item {
+            if target == tags.len() {
+                x.push_str("</li><li>");
+            }
+            let fallback = crate::numbering::preset(item.preset);
+            let named = numbers
+                .iter()
+                .find(|n| !item.name.is_empty() && n.name == item.name);
+            while tags.len() < target {
+                let i = tags.len();
+                let level = named.and_then(|n| n.levels.get(i)).unwrap_or(&fallback.levels[i]);
+                let tag = if level.format == "bullet" { "ul" } else { "ol" };
+                tags.push(tag);
+                x.push_str(&format!("<{tag}"));
+                if tag == "ol" {
+                    let marker = match level.format.as_str() {
+                        "upperLetter" => "A",
+                        "lowerLetter" => "a",
+                        "upperRoman" => "I",
+                        "lowerRoman" => "i",
+                        _ => "",
+                    };
+                    if !marker.is_empty() {
+                        x.push_str(&format!(r#" type="{marker}""#));
+                    }
+                    if let Some(start) = level.start
+                        && start != 1
+                    {
+                        x.push_str(&format!(r#" start="{start}""#));
+                    }
+                }
+                x.push_str("><li>");
+            }
+        }
+        previous = key;
         if x.len() > MAX {
             return Err(invalid("HTML limit"));
         }
         if let Some(b) = &p.text_box {
             x.push_str("<div>");
-            blocks(x, &b.content, notes, depth + 1)?;
+            blocks(x, &b.content, notes, numbers, depth + 1)?;
             x.push_str("</div>");
             continue;
         }
@@ -122,7 +175,7 @@ fn blocks<'a>(
                         x.push_str(&format!(" colspan=\"{}\"", cell.span));
                     }
                     x.push('>');
-                    blocks(x, &cell.content, notes, depth + 1)?;
+                    blocks(x, &cell.content, notes, numbers, depth + 1)?;
                     x.push_str("</td>");
                 }
                 x.push_str("</tr>");
@@ -136,9 +189,6 @@ fn blocks<'a>(
         }
         if p.text_break {
             x.push_str("<p>&#160;</p>");
-            continue;
-        }
-        if p.field.is_some() && p.runs.is_empty() {
             continue;
         }
         if let Some(f) = &p.instruction {
@@ -228,6 +278,9 @@ fn blocks<'a>(
         }
         inline(x, &p.runs, Some(notes))?;
         x.push_str(&format!("</{tag}>"));
+    }
+    for tag in tags.into_iter().rev() {
+        x.push_str(&format!("</li></{tag}>"));
     }
     Ok(())
 }

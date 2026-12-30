@@ -241,13 +241,13 @@ def read_elements(blocks,kind):
             children.append({"kind":"TextBox","Elements":read_elements(p["box"],kind)})
         if p["math"]:
             children.append({"kind":"Formula","Atoms":p["math"]})
-        if kind in ("HTML","RTF") and not children:
+        if kind in ("HTML","RTF") and not children and p["level"] is None:
             result.append({"kind":"TextRun","Text":""})
         elif kind=="HTML" and p["plain"] and len(children)==1 and children[0]["kind"]=="Text":
             result.append(children[0])
         elif p["heading"] is not None:
             result.append({"kind":"Title","Depth":str(p["heading"]),"Text":text})
-        elif not children and not p["skipped"]:
+        elif not children and not p["skipped"] and p["level"] is None:
             result.append({"kind":"TextBreak"})
         else:
             item={"kind":"TextRun","Text":text}

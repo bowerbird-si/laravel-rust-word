@@ -1072,3 +1072,10 @@ upstream = "OpenDocument image descriptions"
 status = "diverged"
 reason = "Writes more than PHP. Preserve the alternative text as svg:desc on the image frame and restore it on import."
 core = false
+
+[[ability]]
+id = "html-real-list"
+upstream = "HTML list output"
+status = "diverged"
+reason = "Writes more than PHP. Keep list levels, item grouping and numeric markers in ordered and unordered lists."
+core = false
