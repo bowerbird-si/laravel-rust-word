@@ -52,7 +52,24 @@ def block(depth):
 
 def case(i):
     c = {"id": f"generated-{args.seed}-{i}"}
-    if i % 3 == 0:
+    if i % 10 == 1:
+        fmt = pick(["Word2007", "ODText", "RTF", "HTML"])
+        c.update(format=fmt, read=fmt, nodes=[["Section", [], [node(), block(1), node()]]])
+    elif i % 10 == 2:
+        kind = pick(["pie", "line", "bar", "column", "scatter", "area", "radar", "doughnut"])
+        labels = list(range(1, rng.randint(3, 10)))
+        values = [rng.randint(0, 100) for _ in labels]
+        style = {"title": text(), "showLegend": pick([True, False]),
+                 "legendPosition": pick(["b", "t", "l", "r"])}
+        c["nodes"] = [["Section", [], [["Chart", [kind, labels, values, style]]]]]
+    elif i % 10 == 3:
+        atoms = [["power", pick(["x", "y", "Δ"]), rng.randint(1, 9)],
+                 ["op", pick(["+", "-", "="])],
+                 ["fraction", rng.randint(0, 99), rng.randint(1, 99)]]
+        c.update(format=pick(["Word2007", "ODText"]), nodes=[["Section", [], [["Formula", atoms]]]])
+    elif i == 4:
+        c.update(read="MsDoc", binary=pick(["ink.doc", "lake.doc", "lines.doc"]))
+    elif i % 3 == 0:
         left, right = pick([("$"+"{", "}"), ("[[", "]]"), ("%", "%")])
         c["delimiters"] = [left, right]
         x, y = [left + name + right for name in ("item", "qty")]
