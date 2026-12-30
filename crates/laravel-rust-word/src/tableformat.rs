@@ -55,7 +55,7 @@ pub struct RowFormat {
     pub cant_split: bool,
 }
 /// Pattern and colours for shading.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shading {
     /// Pattern name, clear by default.
     pub pattern: String,
@@ -95,7 +95,7 @@ fn edge(x: &mut String, k: &str, n: u16, color: &str) -> io::Result<()> {
     Ok(())
 }
 impl Shading {
-    fn write(&self, x: &mut String) -> io::Result<()> {
+    pub(crate) fn write(&self, x: &mut String) -> io::Result<()> {
         let pattern = match self.pattern.as_str() {
             "" => "clear",
             p @ ("clear" | "solid" | "horzStripe" | "vertStripe" | "diagStripe" | "horzCross"

@@ -33,6 +33,12 @@ impl Document {
 /// Section layout in twips. `Page::default()` selects portrait A4.
 #[derive(Debug, Clone)]
 pub struct Page {
+    /// Border colour.
+    pub border_color: String,
+    /// Width in eighths of a point.
+    pub border_size: Option<u16>,
+    /// Printed line numbers.
+    pub line_numbering: Option<crate::LineNumbering>,
     /// Binding space in twips.
     pub gutter: u32,
     /// Header distance from edge.
@@ -66,6 +72,9 @@ impl Default for Page {
             break_type: String::new(),
             vertical: String::new(),
             number_start: None,
+            border_size: None,
+            border_color: String::new(),
+            line_numbering: None,
             height: 16838,
             margins: [1440; 4],
             columns: 1,
@@ -166,6 +175,10 @@ pub struct Run {
 /// Font style. `Font::default()` inherits all properties.
 #[derive(PartialEq, Default, Debug, Clone)]
 pub struct Font {
+    /// Latin run language.
+    pub lang: String,
+    /// Optional run shading.
+    pub shading: Option<crate::Shading>,
     /// Right-to-left script direction.
     pub rtl: bool,
     /// Suppress display of this run.

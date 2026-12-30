@@ -13,10 +13,10 @@ pub struct Link {
     pub internal: bool,
 }
 impl Paragraph {
-    /// Add a hyperlink, using the destination when the display string is empty.
+    /// Add a hyperlink, preserving the supplied display text.
     pub fn link(&mut self, target: &str, display: &str, internal: bool) -> &mut Self {
         self.runs.push(Run {
-            text: if display.is_empty() { target } else { display }.into(),
+            text: display.into(),
             font: Font::default(),
             line_break: false,
             link: Some(Link {
@@ -50,6 +50,7 @@ pub(crate) struct Story {
     pub lists: crate::numbering::Lists,
     pub media: crate::picture::Media,
     pub bookmark: usize,
+    pub title_index: usize,
     pub rels: String,
     count: usize,
 }

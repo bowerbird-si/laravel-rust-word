@@ -169,6 +169,8 @@ def reader(sections, kind):
 
 
 def normalize(recipe, meta, file):
+    if "invalidPlacement" in recipe:
+        return {"error":"BadMethodCallException"}
     if "error" in meta or "unsupported" in meta:
         return meta
     if "helper" in meta:
@@ -240,6 +242,10 @@ def prepare(c, file):
         ps = []
         for n in nodes:
             kind, args, children = (n + [[], []])[:3]
+            if inline and kind in ("Table","TextRun","PageBreak","Header","Footer","TOC"):
+                # The typed inline API has no representation for block children.
+                rec["invalidPlacement"]=kind
+                continue
             if kind in ("Header", "Footer"):
                 variant=args[0] if args else "default"
                 if variant not in ("first","even","default"):
@@ -342,7 +348,9 @@ def prepare(c, file):
         sec = {"page": {}}
         if opts and isinstance(opts[0], dict):
             for key, value in opts[0].items():
-                if key == "colsNum" and isinstance(value, int) and 0 < value < 65536:
+                if key in ("borderSize","borderColor","lineNumbering"):
+                    sec["page"][key]=value
+                elif key == "colsNum" and isinstance(value, int) and 0 < value < 65536:
                     sec["page"][key] = value
                 elif key in ("marginTop","marginRight","marginBottom","marginLeft","headerHeight","footerHeight","gutter","colsSpace","pageSizeW","pageSizeH","pageNumberingStart") and isinstance(value,int) and 0<=value<2**32:
                     sec["page"][key]=value
@@ -398,7 +406,7 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want) + clone_rules + block_rules

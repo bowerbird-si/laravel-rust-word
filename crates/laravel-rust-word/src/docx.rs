@@ -76,6 +76,7 @@ pub(crate) fn font(x: &mut String, f: &Font) -> io::Result<()> {
     if f.no_proof {
         prop(x, "noProof", Some("1"))?;
     }
+    f.language(x)?;
     if f.rtl {
         x.push_str("<w:rtl/>");
     }
@@ -112,7 +113,7 @@ pub(crate) fn paragraphs(
             crate::preserve::preserve(x, &p.preserve)?;
             continue;
         }
-        if p.block(x, &mut story.bookmark)? {
+        if p.block(x, &mut story.bookmark, &mut story.title_index)? {
             continue;
         }
         if let Some(table) = &p.table {
@@ -331,6 +332,7 @@ impl Document {
                 prop(&mut body, "type", Some(&p.break_type))?;
             }
             body.push_str(&format!(r#"<w:pgSz w:w="{}" w:h="{}" w:orient="{orientation}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="{}" w:footer="{}" w:gutter="{}"/>"#,p.width,p.height,p.header_height,p.footer_height,p.gutter));
+            p.details(&mut body)?;
             if let Some(start) = p.number_start {
                 body.push_str(&format!(r#"<w:pgNumType w:start="{start}"/>"#));
             }

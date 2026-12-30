@@ -19,6 +19,8 @@ def standard_tables(expected):
             node[2].append(node.pop(4)[2])
             applied.add("table-shading-location")
         orders = {
+            "w:sectPr": ("section-layout-order", "type pgSz pgMar pgBorders lnNumType pgNumType cols vAlign titlePg"),
+            "w:pgBorders": ("page-border-order", "top left bottom right"),
             "w:tblPr": ("table-property-order", "tblStyle tblpPr bidiVisual tblW jc tblCellSpacing tblInd tblBorders shd tblLayout tblCellMar"),
             "w:tblBorders": ("table-border-order", "top left bottom right insideH insideV"),
             "w:tblCellMar": ("table-margin-order", "top left bottom right"),

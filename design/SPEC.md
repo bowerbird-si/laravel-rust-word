@@ -239,7 +239,7 @@ diagCross), foreground color and background fill. Named first-row overrides belo
 ## References, review and fields
 
 Bookmarks pair start/end with a shared ID and name at the target. Link arguments are target,
-display text (defaults to target), font, paragraph and internal flag (false). External links
+display text (omitted or null defaults to target, an explicit empty string stays empty), font, paragraph and internal flag (false). External links
 use part-local hyperlink relationships, internal links use `w:anchor` without a relationship.
 Keep the display content separate from the destination. Do not follow links during conversion.
 

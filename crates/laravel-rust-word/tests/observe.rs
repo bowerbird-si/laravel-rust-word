@@ -251,6 +251,17 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
         p.push(
             s(&item[0]),
             Font {
+                lang: s(&f["lang"]).into(),
+                shading: if f["shading"].is_object() || f["bgColor"].is_string() {
+                    let sh = &f["shading"];
+                    Some(laravel_rust_word::Shading {
+                        pattern: s(&sh["pattern"]).into(),
+                        fill: sh["fill"].as_str().unwrap_or_else(|| s(&f["bgColor"])).into(),
+                        color: s(&sh["color"]).into(),
+                    })
+                } else {
+                    None
+                },
                 rtl: f["rtl"] == true,
                 hidden: f["hidden"] == true,
                 no_proof: f["noProof"] == true,
@@ -483,10 +494,22 @@ fn observe(v: &V) -> io::Result<V> {
         p.page.width = val("pageSizeW").unwrap_or(p.page.width);
         p.page.height = val("pageSizeH").unwrap_or(p.page.height);
         p.page.break_type = s(&page["breakType"]).into();
+        p.page.border_color = s(&page["borderColor"]).into();
+        p.page.border_size = val("borderSize").map(|n| n as u16);
+        let ln = &page["lineNumbering"];
+        if ln.is_object() {
+            let n = |key: &str| ln[key].as_u64().unwrap_or_default() as u32;
+            p.page.line_numbering = Some(laravel_rust_word::LineNumbering {
+                start: n("start"),
+                increment: n("increment"),
+                distance: n("distance"),
+                restart: s(&ln["restart"]).into(),
+            });
+        }
         p.page.vertical = s(&page["vAlign"]).into();
         p.page.number_start = val("pageNumberingStart");
         if let Some(o) = page["orientation"].as_str() {
-            p.page.landscape(o == "landscape");
+            p.page.orientation(o)?;
         }
         p.page.columns = page["colsNum"].as_u64().unwrap_or(1) as u16;
     }
@@ -679,7 +702,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if matches!(e.to_string().as_str(),"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if matches!(e.to_string().as_str(),"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

@@ -46,7 +46,12 @@ impl Paragraph {
         });
         self
     }
-    pub(crate) fn block(&self, x: &mut String, bookmark: &mut usize) -> io::Result<bool> {
+    pub(crate) fn block(
+        &self,
+        x: &mut String,
+        bookmark: &mut usize,
+        title_index: &mut usize,
+    ) -> io::Result<bool> {
         if let Some(field) = &self.instruction {
             field.write(x)?;
         } else if !self.bookmark.is_empty() {
@@ -70,7 +75,7 @@ impl Paragraph {
             x.push_str("<w:p>");
             if depth != 0 {
                 x.push_str(&format!(
-                    r#"<w:bookmarkStart w:id="{bookmark}" w:name="_Toc{bookmark}"/>"#
+                    r#"<w:bookmarkStart w:id="{bookmark}" w:name="_Toc{title_index}"/>"#
                 ));
             }
             for run in &self.runs {
@@ -83,8 +88,9 @@ impl Paragraph {
             }
             if depth != 0 {
                 x.push_str(&format!(r#"<w:bookmarkEnd w:id="{bookmark}"/>"#));
+                *bookmark += 1;
             }
-            *bookmark += 1;
+            *title_index += 1;
             x.push_str("</w:p>");
         } else {
             return Ok(false);

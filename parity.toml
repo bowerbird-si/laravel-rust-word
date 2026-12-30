@@ -610,3 +610,17 @@ upstream = "Inline Word2007 line breaks"
 status = "diverged"
 reason = "PHP writes invalid XML here. A paragraph line break belongs inside a run."
 core = false
+
+[[ability]]
+id = "section-layout-order"
+upstream = "Word2007 section-layout-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use the section property sequence for line numbering, columns and alignment."
+core = false
+
+[[ability]]
+id = "page-border-order"
+upstream = "Word2007 page-border-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_PageBorders places bottom before right."
+core = false
