@@ -1,5 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
+from corrections import standard_tables, difference
 import collections
 import json
 import os
@@ -21,7 +22,13 @@ NS = {"urn:schemas-microsoft-com:vml":"v", "urn:schemas-microsoft-com:office:off
       "http://www.w3.org/XML/1998/namespace": "xml"}
 NS.update({"http://schemas.microsoft.com/office/word/2010/wordml":"w14","urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
            "http://www.w3.org/1999/xlink": "xlink", "http://www.w3.org/1998/Math/MathML": ""})
-for prefix in ("text", "office", "style", "manifest"):
+NS.update({"urn:schemas-microsoft-com:office:word":"w10",
+           "http://schemas.openxmlformats.org/drawingml/2006/picture":"pic",
+           "http://schemas.openxmlformats.org/package/2006/metadata/core-properties":"cp",
+           "http://purl.org/dc/elements/1.1/":"dc", "http://purl.org/dc/terms/":"dcterms"})
+for name, prefix in [("extended-properties",""), ("custom-properties",""), ("docPropsVTypes","vt")]:
+    NS["http://schemas.openxmlformats.org/officeDocument/2006/" + name] = prefix
+for prefix in ("text", "office", "style", "manifest", "table", "meta"):
     NS[f"urn:oasis:names:tc:opendocument:xmlns:{prefix}:1.0"] = prefix
 
 
@@ -37,21 +44,24 @@ def project(el, links):
     attrs = {}
     for key, value in el.attrib.items():
         key = qname(key)
-        if key in ("xml:space", "xml:id") or (key == "id" and name == "wp:docPr"):
+        if (key in "xml:space xml:id draw:name table:name table:style-name text:id text:change-id ShapeID ObjectID o:spid w:date w:authorId w:rsidR w:rsidRDefault w:rsidP w14:paraId w14:textId w:hash w:salt".split()
+                or key == "id" and name in ("v:shape","v:rect","v:line","wp:docPr","pic:cNvPr")
+                or key == "w:val" and name == "w:id" or key == "w:id" and name in ("w:ins","w:del")):
             continue
         attrs[key] = links.get(value, "unresolved") if key in ("r:id","r:embed","r:link","o:relid") else value
     out = [name, attrs or []]
     def add(text):
-        if text and (text.strip() or name in ("w:t", "m:t", "text:p", "text:span", "p", "span")):
+        if text and (text.strip() or name in ("w:t", "w:instrText", "w:delText", "m:t", "text:p", "text:span", "p", "span")):
             out.append(text)
     add(el.text)
     for child in el:
-        out.append(project(child, links))
+        if qname(child.tag) not in "w:nsid text:sequence-decls Application dcterms:created dcterms:modified dc:date meta:creation-date meta:generator w:clrSchemeMapping w:rsids c:printSettings".split():
+            out.append(project(child, links))
         add(child.tail)
     return out
 
 
-def package(file):
+def package(file, recipe):
     with zipfile.ZipFile(file) as z:
         if "mimetype" in z.namelist():
             root = ET.fromstring(z.read("content.xml"))
@@ -74,7 +84,7 @@ def package(file):
         result = {}
         names = set(z.namelist())
         for name in sorted(names):
-            if not re.fullmatch(r"word/(document|header\d+|footer\d+|charts/chart\d+)\.xml", name):
+            if name not in recipe.get("parts", []) and not re.fullmatch(r"word/(document|comments|endnotes|footnotes|numbering|header\d+|footer\d+|charts/chart\d+)\.xml", name):
                 continue
             folder, leaf = posixpath.split(name)
             rel_path = posixpath.join(folder, "_rels", leaf + ".rels")
@@ -95,7 +105,19 @@ def package(file):
             root = ET.fromstring(z.read(name))
             if name == "word/document.xml":
                 root = next(n for n in root if qname(n.tag) == "w:body")
-            result[name] = [media_type(name), project(root, links)]
+            tree = project(root, links)
+            if name in ("word/numbering.xml", "word/comments.xml") and len(tree) == 2:
+                continue
+            if name == "word/styles.xml":
+                def keep(style):
+                    if style[0] != "w:style":
+                        return True
+                    sid = dict(style[1]).get("w:styleId")
+                    if not sid:
+                        sid = next((dict(c[1]).get("w:val") for c in style[2:] if c[0]=="w:name"),None)
+                    return sid in recipe.get("styles", [])
+                tree[2:] = [n for n in tree[2:] if keep(n)]
+            result[name] = [media_type(name), tree]
         return result
 
 
@@ -144,14 +166,25 @@ def normalize(recipe, meta, file):
         return meta["extract"]
     if "read" in meta:
         return reader(meta["read"], recipe["read"])
-    parts = {"HTML": html, "RTF": rtf}.get(recipe.get("format"), package)(file)
+    parser = {"HTML": html, "RTF": rtf}.get(recipe.get("format"))
+    parts = parser(file) if parser else package(file, recipe)
     if "before" in meta:
         return {**meta, "parts": parts}
     return parts
 
 
 def prepare(c, file):
-    rec = {"sections": [], "out": str(file)}
+    rec = {**c, "sections": [], "out": str(file)}
+    if "body" in c:
+        source = file.with_suffix(".source")
+        with zipfile.ZipFile(source, "w") as archive:
+            if c.get("format") == "ODText":
+                archive.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+                archive.writestr("content.xml", '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>' + c["body"] + '</office:text></office:body></office:document-content>')
+            else:
+                archive.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+                archive.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>' + c["body"] + '</w:body></w:document>')
+        rec["source"] = str(source)
     unsupported = set()
     for key in ("read", "input", "format", "delimiters","extract"):
         if key in c:
@@ -198,6 +231,9 @@ def prepare(c, file):
             kind, args, children = (n + [[], []])[:3]
             if kind in ("Header", "Footer"):
                 sec[kind.lower()] = story(children)
+            elif kind == "Remove":
+                if args and 0 <= args[0] < len(ps):
+                    ps[args[0]] = None
             elif kind == "Text":
                 ps.append({"format":paragraph(args,2),"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
             elif kind == "TextRun":
@@ -236,7 +272,7 @@ def prepare(c, file):
                 rec["import"] = args[0]
             else:
                 unsupported.add(kind)
-        return ps
+        return [p for p in ps if p is not None]
     for node in c.get("nodes", []):
         if node[0] != "Section":
             unsupported.add(node[0])
@@ -258,7 +294,9 @@ def prepare(c, file):
             rec["check"] = True
             sec["body"].insert(0, {"runs": [["${checkbox}", {}]]})
         rec["sections"].append(sec)
-    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    if c.get("reverse"):
+        rec["sections"].reverse()
+    unsupported.update(set(c) - {"parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
@@ -284,12 +322,18 @@ def run(lang, cases, expected, report, samples):
             if samples and case["id"] in ("docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
+            rules = standard_tables(want)
+            details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)
                 status = "unsupported" if gaps or "unsupported" in meta else "match" if got == want else "different"
+                if status == "different":
+                    details["difference"] = difference(want, got)
+                elif status == "unsupported" and not gaps:
+                    gaps = [op[0] for op in case.get("template",[]) if op[0] == "applyXslStyleSheet"]
             except (ET.ParseError, ValueError, KeyError, StopIteration, zipfile.BadZipFile):
                 status = "invalid"
-            report.append({"id": case["id"], "status": status, "gaps": gaps})
+            report.append({"id": case["id"], "status": status, "gaps": gaps, **details})
 
 
 def main():
@@ -314,6 +358,7 @@ def main():
     for start in range(0, len(cases), 2000):
         run(args.language, cases[start:start+2000], expected, rows, args.samples)
     args.report.write_text(json.dumps(rows, indent=2))
+    print("Fully explained", dict(collections.Counter(k for row in rows if row["status"]=="match" for k in row.get("rules",[]))))
     print(args.language, len(rows), dict(collections.Counter(r["status"] for r in rows)), flush=True)
 
 

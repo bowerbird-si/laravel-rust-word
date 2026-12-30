@@ -512,3 +512,17 @@ id = "scatter-x"
 upstream = "Scatter chart X coordinates"
 status = "diverged"
 reason = "Use numeric literals for numeric X coordinates so both axes have numeric data."
+
+[[ability]]
+id = "required-table-properties"
+upstream = "Word2007 table markup (required-table-properties)"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_Tbl requires tblPr before tblGrid."
+core = false
+
+[[ability]]
+id = "grid-column-width-only"
+upstream = "Word2007 table markup (grid-column-width-only)"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_TblGridCol permits w:w and excludes w:type."
+core = false

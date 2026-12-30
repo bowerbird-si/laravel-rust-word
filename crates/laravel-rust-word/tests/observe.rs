@@ -215,12 +215,19 @@ fn observe(v: &V) -> io::Result<V> {
         d = Document::from_html(html)?
     }
     let mut meta = json!({});
-    let data = if let Some(b) = v["binary"].as_str() {
+    let source = v["source"].as_str().map(fs::read).transpose()?;
+    let data = if let (Some(bytes), false) = (&source, v["template"].is_array()) {
+        bytes.clone()
+    } else if let Some(b) = v["binary"].as_str() {
         fs::read(b)?
     } else if let Some(text) = v["input"].as_str() {
         text.as_bytes().to_vec()
     } else if v["template"].is_array() {
-        let mut t = Template::open(&d.docx()?)?;
+        let data = match source {
+            Some(bytes) => bytes,
+            None => d.docx()?,
+        };
+        let mut t = Template::open(&data)?;
         if v["check"] == true {
             t.replace_xml_block("checkbox","p",r#"<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>${flag}</w:t></w:r></w:sdtContent></w:sdt></w:p>"#)?;
         }
