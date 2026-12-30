@@ -309,6 +309,33 @@ fn counts(t: &Template) -> io::Result<V> {
 }
 fn observe(v: &V) -> io::Result<V> {
     let mut d = Document::default();
+    let f = &v["info"];
+    let p = &mut d.properties;
+    p.title = s(&f["title"]).into();
+    p.creator = s(&f["creator"]).into();
+    p.description = s(&f["description"]).into();
+    p.subject = s(&f["subject"]).into();
+    p.keywords = s(&f["keywords"]).into();
+    p.category = s(&f["category"]).into();
+    p.last_modified_by = s(&f["lastModifiedBy"]).into();
+    p.company = s(&f["company"]).into();
+    p.manager = s(&f["manager"]).into();
+    for c in a(&v["custom"]) {
+        use laravel_rust_word::Property;
+        let val = &c[1];
+        let property = if c[2] == "d" {
+            Property::Date(val.as_i64().unwrap_or_default())
+        } else if let Some(b) = val.as_bool() {
+            Property::Bool(b)
+        } else if let Some(n) = val.as_i64() {
+            Property::Integer(n as i32)
+        } else if let Some(n) = val.as_f64() {
+            Property::Float(n)
+        } else {
+            Property::Text(s(val).into())
+        };
+        p.custom.push((s(&c[0]).into(), property));
+    }
     for scheme in a(&v["numbering"]) {
         d.numbering.push(laravel_rust_word::Numbering {
             name: s(&scheme["name"]).into(),
@@ -500,6 +527,9 @@ fn observe(v: &V) -> io::Result<V> {
             "ODText" => Document::from_odt(&data)?,
             _ => Document::from_docx(&data)?,
         };
+        if v["inspect"].is_array() {
+            meta["inspect"] = json!({"DocInfo.Title":doc.properties.title,"DocInfo.Creator":doc.properties.creator,"DocInfo.Subject":doc.properties.subject});
+        }
         meta["read"] = json!(
             doc.sections
                 .iter()

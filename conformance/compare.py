@@ -174,7 +174,7 @@ def normalize(recipe, meta, file):
     if "extract" in meta:
         return meta["extract"]
     if "read" in meta:
-        return reader(meta["read"], recipe["read"])
+        return {**reader(meta["read"], recipe["read"]), **meta.get("inspect",{})}
     parser = {"HTML": html, "RTF": rtf}.get(recipe.get("format"))
     parts = parser(file) if parser else package(file, recipe)
     if "before" in meta:
@@ -343,7 +343,7 @@ def prepare(c, file):
     else:
         if c.get("register"):
             unsupported.add("register")
-    unsupported.update(set(c) - {"register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    unsupported.update(set(c) - {"info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
@@ -366,7 +366,7 @@ def run(lang, cases, expected, report, samples):
             want = expected[case["id"]]
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want)

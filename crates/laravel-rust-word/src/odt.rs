@@ -117,7 +117,9 @@ impl Document {
         zip.start_file("content.xml", options)?;
         zip.write_all(styles.as_bytes())?;
         zip.write_all(body.as_bytes())?;
-        for n in ["styles", "meta", "settings"] {
+        zip.start_file("meta.xml", options)?;
+        zip.write_all(self.properties.core(true)?.as_bytes())?;
+        for n in ["styles", "settings"] {
             zip.start_file(format!("{n}.xml"), options)?;
             write!(
                 zip,
@@ -138,6 +140,7 @@ impl Document {
         }
         let mut styles = HashMap::new();
         let mut d = Document::default();
+        d.properties.read(parts.get("meta.xml"))?;
         let mut left = MAX;
         for key in ["styles.xml", "content.xml"] {
             let Some(bytes) = parts.get(key) else {

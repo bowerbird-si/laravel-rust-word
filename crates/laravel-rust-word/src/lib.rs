@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod metadata;
+pub use metadata::{Properties, Property};
 mod textbox;
 pub use textbox::TextBox;
 mod numbering;

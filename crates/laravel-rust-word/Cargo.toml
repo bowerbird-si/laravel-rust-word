@@ -15,6 +15,7 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+time = { version = "0.3", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 tempfile = "3"
 png = "0.18"

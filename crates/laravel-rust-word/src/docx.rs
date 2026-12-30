@@ -205,6 +205,7 @@ impl Document {
             .into_bytes(),
         );
         let mut types = TYPESSTART.to_owned();
+        self.properties.write(&mut parts, &mut types)?;
         let mut rels = RELSSTART.to_owned() + &relation("styles", "styles", "styles.xml");
         if let Some(mode) = &self.editing {
             if !matches!(
