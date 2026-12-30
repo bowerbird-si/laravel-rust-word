@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import rtf_writer,od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -151,9 +151,18 @@ def html(file):
 
 
 def rtf(file):
-    text = file.read_text()
-    tokens = re.findall(r"\\[a-zA-Z]+-?[0-9]* ?|\\.|[{}]|[^{}\\\r\n]+", text[text.index(r"\sectd"):])
-    return [["Arial"], [], [v.removesuffix(" ") if v.startswith("\\") else v for v in tokens]]
+    text=file.read_text("ascii")
+    fonts=re.findall(r"\{\\f\d+ ([^{};]+);\}",text[:text.index(r"\sectd")])
+    colors=["%02X%02X%02X"%tuple(map(int,m)) for m in re.findall(r"\\red(\d+)\\green(\d+)\\blue(\d+);",text[:text.index(r"\sectd")])]
+    # Pair signed UTF-16 units before comparing the reference's scalar spelling.
+    def scalar(m):
+        units=[int(n) for n in re.findall(r"\\u(-?\d+)\?",m.group())]
+        s=b"".join(v.to_bytes(2,"little",signed=True) for v in units).decode("utf-16le")
+        return "".join(r"\uc0{\u%d}"%ord(c) for c in s)
+    text=re.sub(r"(?:\\u-?\d+\?)+",scalar,text[text.index(r"\sectd"):])
+    text=text.replace(r"{\line}",r"{\u10}")
+    tokens=re.findall(r"\\[a-zA-Z]+-?[0-9]* ?|\\.|[{}]|[^{}\\\r\n]+",text)
+    return [fonts,colors,["image" if re.fullmatch("[a-fA-F0-9]{80,}",v) else v.removesuffix(" ") if v.startswith("\\") else v for v in tokens]]
 
 
 def read_elements(blocks,kind):
@@ -584,14 +593,14 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("odt-list","odt-image","odt-table","odt-page","odt-field","odt-link","odt-change","odt-ruby","odt-note","odt-title","odt-header","odt-line","import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("rtf-title","rtf-table","rtf-link","rtf-line","rtf-page","rtf-list","rtf-image","rtf-ruby","rtf-field","rtf-note","rtf-math","rtf-header","rtf-unicode-astral","odt-list","odt-image","odt-table","odt-page","odt-field","odt-link","odt-change","odt-ruby","odt-note","odt-title","odt-header","odt-line","import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             want,read_rules=word_reader(case,want)
             if case.get("read")=="HTML" and case.get("input")=="plain" and want=={"kind":"PhpWord","Sections":[{"kind":"Section"}]}:
                 want["Sections"][0]["Elements"]=[{"kind":"Text","Text":"plain"}]
                 read_rules.append("html-body-text")
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + html_input(case,want) + html_reader(case,want)
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + rtf_writer(case,want) + html_input(case,want) + html_reader(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

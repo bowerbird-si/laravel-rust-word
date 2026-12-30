@@ -721,3 +721,122 @@ def od_reader(case,want):
         if items:
             s["Elements"]=items
     return sorted(rules)
+
+
+def rtf_writer(case,want):
+    if case.get("format")!="RTF" or case.get("read") or not isinstance(want,list):
+        return []
+    rules=set()
+    tokens=want[2]
+    for s in case.get("nodes",[]):
+        for n in s[2]:
+            if n[0]=="Formula" and n[1][0][0]=="fraction":
+                _,num,den=n[1][0]
+                tokens[-1:-1]=["{",f"{num}/{den}","}",r"\par"]
+                rules.add("rtf-formula")
+            if n[0]=="TextRun" and n[2][-1][0]=="Footnote" and tokens[-3:]==["}",r"\par","}"]:
+                body=n[2][-1][2]
+                if len(body)==1 and body[0][0]=="Text":
+                    tokens[-3:-3]=["{",r"\footnote","{",r"\cf0",r"\f0",body[0][1][0],"}","}"]
+                    rules.add("rtf-note")
+    def literal(text):
+        result=[]
+        buf=""
+        for char in text:
+            if " "<=char<="~" and char not in "{}\\":
+                buf+=char
+                continue
+            if buf:
+                result.append(buf)
+                buf=""
+            if char in "{}\\":
+                result.append("\\"+char)
+            elif char=="\t":
+                result.extend(["{",r"\tab","}"])
+            elif char=="\n":
+                result.extend(["{",r"\u10","}"])
+            else:
+                result.extend([r"\uc0","{",r"\u"+str(ord(char)),"}"])
+        return result+([buf] if buf else [])
+    def extra(node):
+        kind,a,children=(node+[[],[]])[:3]
+        if kind in ("TextBox","Table"):
+            rules.add("rtf-box" if kind=="TextBox" else "rtf-inner-table")
+            result=["{",r"\plain"]
+            for j,c in enumerate(children):
+                if kind=="TextBox":
+                    result.extend(extra(c))
+                    continue
+                if j:
+                    result.append(r"\line")
+                for k,cell in enumerate(c[2]):
+                    if k:
+                        result.append(r"\tab")
+                    for child in cell[2]:
+                        result.extend(extra(child))
+            return result+["}"]
+        result=[]
+        if kind in ("TextRun","Text"):
+            if kind=="TextRun":
+                result.extend([{"start":r"\ql","end":r"\qr","center":r"\qc"}[a[0]["alignment"]],"{"])
+            for c in children if kind=="TextRun" else [node]:
+                if c[0]=="TextBreak":
+                    result.extend([r"\pard",r"\par"]*c[1][0])
+                    continue
+                text,style=c[1][:2]
+                palette=want[1]
+                index=palette.index(style["color"])+1 if style["color"] in palette else 0
+                result.append("{")
+                if style.get("rtl"):
+                    result.append(r"\rtlch")
+                result.extend([r"\cf"+str(index),r"\f0",r"\fs"+str(int(style["size"]*2))])
+                for flag,tok in [("bold",r"\b"),("italic",r"\i")]:
+                    if style.get(flag):
+                        result.append(tok)
+                result.extend(literal(text))
+                result.append("}")
+            if kind=="TextRun":
+                result.append("}")
+        elif kind in ("ListItem","Title"):
+            result=["{",*literal(a[0]),"}"]
+        elif kind=="Field":
+            result=["{",r"\field","{",r"\*",r"\fldinst",a[0],"}","{",r"\fldrslt","}","}"]
+        elif kind=="Link":
+            result=["{",r"\field","{",r"\*",r"\fldinst","{",'HYPERLINK "'+a[0]+'"',"}","}","{",r"\fldrslt","{",*literal(a[1]),"}","}","}"]
+        elif kind=="Image":
+            width=int(a[1]["width"]*15)
+            result=["{",r"\*",r"\shppict","{",r"\pict",r"\pngblip",r"\picscalex100",r"\picscaley100",r"\picwgoal"+str(width),r"\pichgoal"+str((width+1)//2),"image","}","}"]
+        else:
+            raise ValueError("unhandled RTF content")
+        return result+[r"\par"]
+    # Leave existing reference tokens untouched. Insert only groups for dropped content.
+    if any(n[0] in ("Table","TextBox") for s in case.get("nodes",[]) for n in s[2]):
+        pos=0
+        for s in case["nodes"]:
+            pos=tokens.index(r"\sectd",pos)+10
+            for n in s[2]:
+                if n[0]=="TextBox":
+                    addition=extra(n)
+                    tokens[pos:pos]=addition
+                    pos+=len(addition)
+                elif n[0]=="Table":
+                    for row in n[2]:
+                        for cell in row[2]:
+                            pos=tokens.index(r"\intbl",pos)+1
+                            if tokens[pos]==r"\cell":
+                                for child in cell[2]:
+                                    if child[0] in ("Table","TextBox"):
+                                        addition=extra(child)
+                                        tokens[pos:pos]=addition
+                                        pos+=len(addition)
+                            pos=tokens.index(r"\cell",pos)+1
+                    pos=tokens.index(r"\row",pos)+2
+                else:
+                    depth=0
+                    while pos<len(tokens):
+                        t=tokens[pos]
+                        pos+=1
+                        depth+=(t=="{")-(t=="}")
+                        if depth==0 and t==r"\par":
+                            break
+    return sorted(rules)

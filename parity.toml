@@ -946,3 +946,31 @@ upstream = "OpenDocument link text"
 status = "diverged"
 reason = "Writes more than PHP. Preserve the whitespace of link labels using OpenDocument elements."
 core = false
+
+[[ability]]
+id = "rtf-formula"
+upstream = "RTF rtf-formula"
+status = "diverged"
+reason = "Writes more than PHP. Keep the linear form of mathematical expressions."
+core = false
+
+[[ability]]
+id = "rtf-note"
+upstream = "RTF rtf-note"
+status = "diverged"
+reason = "Writes more than PHP. Keep the note body at its reference."
+core = false
+
+[[ability]]
+id = "rtf-box"
+upstream = "RTF rtf-box"
+status = "diverged"
+reason = "Writes more than PHP. Keep the contents of text boxes in a separate group."
+core = false
+
+[[ability]]
+id = "rtf-inner-table"
+upstream = "RTF rtf-inner-table"
+status = "diverged"
+reason = "Writes more than PHP. Keep nested table contents with tab and line separators."
+core = false

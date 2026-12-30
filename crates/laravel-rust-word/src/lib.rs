@@ -75,6 +75,7 @@ mod odwrite;
 
 mod chart;
 mod legacy;
+mod richtext;
 mod rtf;
 pub use chart::{Chart, DataLabels, Series};
 mod math;
