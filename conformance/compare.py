@@ -279,12 +279,16 @@ def prepare(c, file):
                 if args and 0 <= args[0] < len(ps):
                     ps[args[0]] = None
             elif kind == "Text":
-                ps.append({"format":paragraph(args,2),"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
+                font=args[1] if len(args)>1 else None
+                font=dict(font) if isinstance(font,dict) else {"style":font} if isinstance(font,str) else {}
+                if c.get("defaults",{}).get("OutputEscapingEnabled") is False:
+                    font["preEscaped"]=True
+                ps.append({"style":args[2] if len(args)>2 and isinstance(args[2],str) else None,"format":paragraph(args,2),"runs":[[args[0],font]]})
             elif kind == "TextRun":
                 ps.append({"format":paragraph(args,0),"runs": [r for p in story(children,True) for r in p.get("runs", [])]})
             elif kind == "Link" and args and isinstance(args[0],str):
                 text=args[1] if len(args)>1 and isinstance(args[1],str) else args[0]
-                font=args[2] if len(args)>2 and isinstance(args[2],dict) else {}
+                font=args[2] if len(args)>2 and isinstance(args[2],dict) else {"style":args[2]} if len(args)>2 and isinstance(args[2],str) else {}
                 ps.append({"format":paragraph(args,3),"runs":[[text,{**font,"target":args[0],"internal":len(args)>4 and args[4]}]]})
             elif kind == "TextBreak":
                 count=args[0] if args and isinstance(args[0],int) else 1
@@ -365,11 +369,24 @@ def prepare(c, file):
         rec["sections"].append(sec)
     if c.get("reverse"):
         rec["sections"].reverse()
-    if "register" in c and all(op[0]=="addNumberingStyle" for op in c["register"]):
-        rec["numbering"]=[dict(op[2],name=op[1]) for op in c["register"]]
-    else:
-        if c.get("register"):
-            unsupported.add("register")
+    rec["named"]=[]
+    rec["base"]={k.removeprefix("Default"):v for k,v in c.get("defaults",{}).items() if k.startswith("Default")}
+    for op in c.get("register",[]):
+        kind,name=op[:2]
+        if kind=="addNumberingStyle":
+            rec.setdefault("numbering",[]).append(dict(op[2],name=name))
+        elif kind=="setDefaultParagraphStyle":
+            rec["normal"]=paragraph(op,1)
+        elif kind=="addParagraphStyle":
+            rec["named"].append({"name":name,"paragraph":paragraph(op,2),"next":op[2].get("next",""),"basedOn":op[2].get("basedOn","")})
+        elif kind in ("addFontStyle","addLinkStyle"):
+            rec["named"].append({"name":name,"font":{**op[2],"colour":op[2].get("color","")}})
+        elif kind=="addTitleStyle":
+            rec["named"].append({"name":"Heading"+str(name) if name else "Title","heading":name,"font":op[2],"paragraph":paragraph(op,3)})
+        elif kind=="addTableStyle":
+            rec["named"].append({"name":name,"table":op[2],"border":op[2].get("borderSize"),"firstRow":{"fill":op[3].get("bgColor","")} if len(op)>3 else None})
+        else:
+            unsupported.add(kind)
     cfg = {**c.get("settings",{}), **c.get("proof",{})}
     if isinstance(cfg.get("zoom"),str):
         cfg["zoomMode"]=cfg.pop("zoom")
@@ -381,7 +398,7 @@ def prepare(c, file):
         rec["editing"]=c["protection"].get("editing")
         if set(c["protection"])-{"editing"}:
             unsupported.add("protection.verifier")
-    unsupported.update(set(c) - {"helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    unsupported.update(set(c) - {"defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
@@ -406,7 +423,7 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want) + clone_rules + block_rules

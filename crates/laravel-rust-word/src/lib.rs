@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod styles;
+pub use styles::{Defaults, Style};
 mod layout;
 pub use layout::LineNumbering;
 mod instruction;

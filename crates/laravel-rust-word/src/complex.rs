@@ -165,12 +165,45 @@ impl Template {
         if let Some(b) = self.parts.get(&path) {
             let xml = parse(b)?;
             let changed = if let Some(n) = xml
-                .descendants()
+                .root_element()
+                .children()
                 .find(|n| n.has_tag_name((WORDNS, "updateFields")))
             {
                 let r = n.range();
                 let mut x = b.clone();
                 x.splice(r, field.bytes());
+                parse(&x)?;
+                x
+            } else if let Some(n) = xml.root_element().children().find(|n| {
+                n.is_element()
+                    && matches!(
+                        n.tag_name().name(),
+                        "hdrShapeDefaults"
+                            | "footnotePr"
+                            | "endnotePr"
+                            | "compat"
+                            | "docVars"
+                            | "rsids"
+                            | "mathPr"
+                            | "attachedSchema"
+                            | "themeFontLang"
+                            | "clrSchemeMapping"
+                            | "doNotIncludeSubdocsInStats"
+                            | "doNotAutoCompressPictures"
+                            | "forceUpgrade"
+                            | "captions"
+                            | "readModeInkLockDown"
+                            | "smartTagType"
+                            | "schemaLibrary"
+                            | "shapeDefaults"
+                            | "doNotEmbedSmartTags"
+                            | "decimalSymbol"
+                            | "listSeparator"
+                    )
+            }) {
+                let mut x = b.clone();
+                let at = n.range().start;
+                x.splice(at..at, field.bytes());
                 parse(&x)?;
                 x
             } else {

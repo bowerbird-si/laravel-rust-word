@@ -3,6 +3,12 @@ use crate::Table;
 /// PhpWord document. Start with `Document::default()`.
 #[derive(Default, Debug, Clone)]
 pub struct Document {
+    /// Document-local default typography and paper.
+    pub defaults: crate::Defaults,
+    /// Normal paragraph style.
+    pub normal: Option<crate::ParagraphFormat>,
+    /// Named style registrations.
+    pub styles: Vec<crate::Style>,
     /// Editing and display preferences.
     pub settings: crate::Settings,
     /// Descriptive metadata.
@@ -19,7 +25,11 @@ pub struct Document {
 impl Document {
     /// Append a section as in addSection, e.g. `doc.section().text("Hello")`.
     pub fn section(&mut self) -> &mut Section {
-        self.sections.push_mut(Section::default())
+        let section = self.sections.push_mut(Section::default());
+        if !self.defaults.paper.is_empty() && section.page.paper(&self.defaults.paper).is_err() {
+            section.page.width = 0;
+        }
+        section
     }
     /// Register a named font once, e.g. `doc.font("Body", Font::default())`.
     pub fn font(&mut self, name: &str, font: Font) -> usize {

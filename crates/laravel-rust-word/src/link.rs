@@ -47,6 +47,8 @@ impl Link {
 }
 #[derive(Default)]
 pub(crate) struct Story {
+    pub titles: std::collections::BTreeMap<u8, String>,
+    pub rtl: bool,
     pub lists: crate::numbering::Lists,
     pub media: crate::picture::Media,
     pub bookmark: usize,
@@ -55,6 +57,13 @@ pub(crate) struct Story {
     count: usize,
 }
 impl Story {
+    pub fn new(rtl: bool) -> Self {
+        Self {
+            rtl,
+            ..Self::default()
+        }
+    }
+
     pub fn hyperlink(&mut self, x: &mut String, link: &Link) -> io::Result<()> {
         let dest = link.destination()?;
         if link.internal {

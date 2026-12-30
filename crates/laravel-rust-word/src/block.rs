@@ -51,6 +51,7 @@ impl Paragraph {
         x: &mut String,
         bookmark: &mut usize,
         title_index: &mut usize,
+        titles: &std::collections::BTreeMap<u8, String>,
     ) -> io::Result<bool> {
         if let Some(field) = &self.instruction {
             field.write(x)?;
@@ -73,6 +74,11 @@ impl Paragraph {
             x.push_str(&format!(r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {kind} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#));
         } else if let Some(depth) = self.heading {
             x.push_str("<w:p>");
+            if let Some(name) = titles.get(&depth) {
+                x.push_str("<w:pPr>");
+                crate::docx::prop(x, "pStyle", Some(name))?;
+                x.push_str("</w:pPr>");
+            }
             if depth != 0 {
                 x.push_str(&format!(
                     r#"<w:bookmarkStart w:id="{bookmark}" w:name="_Toc{title_index}"/>"#

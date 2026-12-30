@@ -56,6 +56,13 @@ def standard_tables(expected):
                 if child == ["w:br", []]:
                     node[i] = ["w:r", [], child]
                     applied.add("break-inside-run")
+        if node[0]=="w:style" and [c[0] for c in node[2:5]]==["w:link","w:name","w:basedOn"]:
+            node.insert(4,node.pop(2))
+            applied.add("heading-style-link-order")
+        if (node[0]=="w:tblStylePr" and node[1]=={"w:type":"firstRow"} and len(node)==3 and node[2][:2]==["w:tcPr",[]]
+                and len(node[2])==3 and node[2][2][:2]==["w:tcPr",[]] and len(node[2][2])==3 and node[2][2][2][0]=="w:shd"):
+            node[2]=node[2][2]
+            applied.add("single-first-row-cell-properties")
         if node[0] == "w:tblGrid":
             for col in node[2:]:
                 if col[:1] == ["w:gridCol"] and isinstance(col[1], dict) and col[1].get("w:type") == "dxa":

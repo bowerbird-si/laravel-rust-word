@@ -15,6 +15,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        style: v["style"].as_str().map(String::from),
         bookmark: s(&v["bookmark"]).into(),
         instruction: v["instruction"].as_object().map(|_| {
             let f = &v["instruction"];
@@ -234,6 +235,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
             p.link(target, s(&item[0]), f["internal"] == true);
             if let Some(run) = p.runs.last_mut() {
                 run.font = Font {
+                    style: f["style"].as_str().map(String::from),
                     bold: f["bold"].as_bool(),
                     italic: f["italic"].as_bool(),
                     name: f["name"].as_str().map(String::from),
@@ -248,9 +250,10 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
             p.line_break();
             continue;
         }
-        p.push(
+        p.push_encoded(
             s(&item[0]),
             Font {
+                style: f["style"].as_str().map(String::from),
                 lang: s(&f["lang"]).into(),
                 shading: if f["shading"].is_object() || f["bgColor"].is_string() {
                     let sh = &f["shading"];
@@ -295,9 +298,13 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 colour: f["color"].as_str().map(String::from),
                 name: f["name"].as_str().map(String::from),
                 underline: f["underline"].as_str().map(String::from),
-                ..Font::default()
             },
-        );
+            if f["preEscaped"] == true {
+                laravel_rust_word::TextEncoding::PreEscapedXml
+            } else {
+                laravel_rust_word::TextEncoding::Literal
+            },
+        )?;
     }
     if let Some(k) = v["chart"][0].as_str() {
         let args = &v["chart"];
@@ -368,6 +375,50 @@ fn observe(v: &V) -> io::Result<V> {
         return Ok(json!({"helper":result}));
     }
     let mut d = Document::default();
+    let base = &v["base"];
+    let defs = &mut d.defaults;
+    defs.font_name = s(&base["FontName"]).into();
+    defs.asian_font_name = s(&base["AsianFontName"]).into();
+    defs.font_color = s(&base["FontColor"]).into();
+    defs.font_size = base["FontSize"].as_f64().unwrap_or_default();
+    defs.rtl = base["Rtl"].as_bool();
+    defs.paper = s(&base["Paper"]).into();
+    if v["normal"].is_object() {
+        d.normal = Some(paragraph(&json!({"format":v["normal"]}))?.format);
+    }
+    for reg in a(&v["named"]) {
+        let mut style = laravel_rust_word::Style {
+            name: s(&reg["name"]).into(),
+            based_on: s(&reg["basedOn"]).into(),
+            next: s(&reg["next"]).into(),
+            heading: reg["heading"].as_u64().map(|n| n as u8),
+            ..Default::default()
+        };
+        if reg["font"].is_object() {
+            style.font = paragraph(&json!({"runs":[["",reg["font"]]]}))?
+                .runs
+                .into_iter()
+                .next()
+                .map(|r| r.font);
+        }
+        if reg["paragraph"].is_object() {
+            style.paragraph = Some(paragraph(&json!({"format":reg["paragraph"]}))?.format);
+        }
+        if reg["table"].is_object() {
+            style.table = paragraph(&json!({"rows":[],"tableStyle":reg["table"]}))?
+                .table
+                .and_then(|t| t.format);
+            style.border = reg["border"].as_u64().map(|n| n as u16);
+        }
+        if reg["firstRow"].is_object() {
+            style.first_row = Some(laravel_rust_word::Shading {
+                fill: s(&reg["firstRow"]["fill"]).into(),
+                ..Default::default()
+            });
+        }
+        d.register_style(style);
+    }
+
     let config = &v["config"];
     let set = &mut d.settings;
     d.editing = v["editing"].as_str().map(String::from);
@@ -557,6 +608,7 @@ fn observe(v: &V) -> io::Result<V> {
                 }
                 "cloneRow" => t.clone_row(key, op[2].as_u64().unwrap_or(1) as usize)?,
                 "deleteRow" => t.delete_row(key)?,
+                "setUpdateFields" => t.set_update_fields(op[1] == true)?,
                 "setComplexValue" => t.set_rich(
                     key,
                     s(&op[2]),

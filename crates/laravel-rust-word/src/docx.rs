@@ -113,7 +113,7 @@ pub(crate) fn paragraphs(
             crate::preserve::preserve(x, &p.preserve)?;
             continue;
         }
-        if p.block(x, &mut story.bookmark, &mut story.title_index)? {
+        if p.block(x, &mut story.bookmark, &mut story.title_index, &story.titles)? {
             continue;
         }
         if let Some(table) = &p.table {
@@ -143,7 +143,13 @@ pub(crate) fn paragraphs(
                 .as_ref()
                 .map(|l| story.lists.resolve(l).map(|id| (id, l.level)))
                 .transpose()?;
-            p.format.write(x, list)?;
+            if story.rtl {
+                let mut format = p.format.clone();
+                format.bidi = true;
+                format.write(x, list)?;
+            } else {
+                p.format.write(x, list)?;
+            }
             x.push_str("</w:pPr>");
         }
         if let Some(picture) = &p.picture {
@@ -170,7 +176,13 @@ pub(crate) fn paragraphs(
             }
             x.push_str("<w:r>");
             if r.link.is_none() || r.font != Font::default() {
-                font(x, &r.font)?;
+                if story.rtl {
+                    let mut f = r.font.clone();
+                    f.rtl = true;
+                    font(x, &f)?;
+                } else {
+                    font(x, &r.font)?;
+                }
             }
             x.push_str(r#"<w:t xml:space="preserve">"#);
             literal(x, &r.text)?;
@@ -226,7 +238,7 @@ impl Document {
             "word/settings.xml".into(),
             self.settings.xml(self.editing.as_deref())?,
         );
-        let mut styles = STYLESSTART.to_owned();
+        let mut styles = self.write_styles()?;
         for (name, f) in &self.fonts {
             styles.push_str(r#"<w:style w:type="character" w:styleId=""#);
             literal(&mut styles, name)?;
@@ -244,7 +256,12 @@ impl Document {
         let mut body = DOCSTART.to_owned();
         let mut charts = 0;
         let mut story_counts = [0usize; 2];
-        let mut story = crate::link::Story::default();
+        let mut story = crate::link::Story::new(self.defaults.rtl == Some(true));
+        story.titles = self
+            .styles
+            .iter()
+            .filter_map(|s| s.heading.map(|h| (h, s.name.clone())))
+            .collect();
         story.lists.defs.clone_from(&self.numbering);
         for (i, s) in self.sections.iter().enumerate() {
             paragraphs(&mut body, &s.paragraphs, charts, 0, &mut story)?;
@@ -290,7 +307,8 @@ impl Document {
                 if ps.iter().any(|p| p.chart.is_some()) {
                     return Err(invalid("chart in running story"));
                 }
-                let mut running = crate::link::Story::default();
+                let mut running = crate::link::Story::new(story.rtl);
+                running.titles.clone_from(&story.titles);
                 running.lists = std::mem::take(&mut story.lists);
                 running.media = std::mem::take(&mut story.media);
                 paragraphs(&mut x, ps, 0, 0, &mut running)?;
