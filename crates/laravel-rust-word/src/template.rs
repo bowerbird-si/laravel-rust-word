@@ -301,14 +301,38 @@ impl Template {
         let mut out: Vec<(String, usize)> = Vec::new();
         let mut index = HashMap::new();
         for n in &self.stories {
-            self.scan(&self.parts[n], false, |name| {
+            let mut record = |name: &str| {
                 let i = *index.entry(name.to_owned()).or_insert_with(|| {
                     out.push((name.into(), 0));
                     out.len() - 1
                 });
                 out[i].1 += 1;
-                None
-            })?;
+            };
+            if self.left != "${" || self.right != "}" {
+                if self.left.contains(['<', '>']) || self.right.contains(['<', '>']) {
+                    continue;
+                }
+                let mut text = std::str::from_utf8(&self.parts[n]).map_err(|_| invalid("invalid story"))?;
+                let mut found = 0;
+                while let Some((_, rest)) = text.split_once(&self.left) {
+                    let Some((key, tail)) = rest.split_once(&self.right) else {
+                        break;
+                    };
+                    text = tail;
+                    if !key.contains(['\n', '\r']) {
+                        record(key);
+                        found += 1;
+                        if found > 1_000_000 {
+                            return Err(invalid("variable limit"));
+                        }
+                    }
+                }
+            } else {
+                self.scan(&self.parts[n], false, |name| {
+                    record(name);
+                    None
+                })?;
+            }
         }
         Ok(out)
     }
@@ -417,25 +441,31 @@ impl Template {
         self.parts.insert(key.clone(), result.into_bytes());
         Ok(())
     }
-    /// Repeat a paragraph block, e.g. `t.clone_block("group",2,true)?`.
-    pub fn clone_block(&mut self, name: &str, count: usize, index: bool) -> io::Result<()> {
+    /// Repeat a paragraph block, returning whether it was found, e.g. `t.clone_block("group",2,true)?`.
+    pub fn clone_block(&mut self, name: &str, count: usize, index: bool) -> io::Result<bool> {
         if let Some((outer, inner)) = self.block_ranges(name)? {
             self.repeat(outer, inner, count, index)?;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
     fn block_ranges(&self, name: &str) -> io::Result<Option<(Range<usize>, Range<usize>)>> {
         let doc = parse(&self.parts[&self.stories[0]])?;
-        let open = format!("{}{name}{}", self.left, self.right);
-        let close = format!("{}/{name}{}", self.left, self.right);
+        let close = format!("/{name}");
         let mut first: Option<roxmltree::Node<'_, '_>> = None;
         for p in doc.descendants().filter(|p| p.has_tag_name((WORDNS, "p"))) {
             let text = paragraph_text(p);
-            if text == open {
+            let Some(inner) = text
+                .strip_prefix(&self.left)
+                .and_then(|v| v.strip_suffix(&self.right))
+            else {
+                continue;
+            };
+            if inner.eq_ignore_ascii_case(name) {
                 if first.replace(p).is_some() {
                     return Err(invalid("nested block markers"));
                 }
-            } else if text == close {
+            } else if inner.eq_ignore_ascii_case(&close) {
                 let f = first.ok_or_else(|| invalid("missing block start"))?;
                 if f.parent() != p.parent() || f.range().end > p.range().start {
                     return Err(invalid("invalid block markers"));

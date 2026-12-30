@@ -582,3 +582,10 @@ upstream = "Word2007 first-page section setting"
 status = "diverged"
 reason = "PHP writes invalid XML here. Place titlePg after the page layout properties."
 core = false
+
+[[ability]]
+id = "literal-block-delimiters"
+upstream = "Template block cloning with custom delimiters"
+status = "diverged"
+reason = "PHP doesn't clone a block when the delimiters have a special meaning in a pattern, such as [[; we do."
+core = false

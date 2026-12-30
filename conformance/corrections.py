@@ -84,3 +84,56 @@ def difference(want, got, path=""):
                 return difference(a, b, path + "/" + str(i))
         return [path + "/length", len(want), len(got)]
     return [path, repr(want)[:150], repr(got)[:150]]
+
+
+def literal_clone(case, expected):
+    """Expand only an untouched, unambiguous [[...]] block in the reference body."""
+    from copy import deepcopy
+    from collections import Counter
+    import re
+    ops = case.get("template", [])
+    if (case.get("delimiters") != ["[[", "]]"] or len(ops) != 1 or len(ops[0]) != 5
+            or ops[0][0] != "cloneBlock" or ops[0][3] is not True
+            or expected.get("before") != expected.get("after") or "parts" not in expected):
+        return []
+    _, name, count, _, indexed = ops[0]
+    if not isinstance(count, int) or not 0 <= count <= 1000:
+        return []
+    parts = expected["parts"]
+    body = parts["word/document.xml"][1]
+    macro = re.compile(r"\[\[([^\r\n]*?)\]\]")
+
+    def texts(tree):
+        if not isinstance(tree, list) or not tree:
+            return
+        if tree[0] == "w:t" and len(tree) == 3:
+            yield tree
+        for child in tree[2:]:
+            yield from texts(child)
+
+    def marker(label):
+        return [i for i, p in enumerate(body[2:], 2)
+                if p[0] == "w:p" and [v[2] for v in texts(p)] == ["[["+label+"]]"]]
+
+    start, stop = marker(name), marker("/"+name)
+    if len(start) != 1 or len(stop) != 1 or start[0] >= stop[0]:
+        return []
+    copies = []
+    for i in range(1, count+1):
+        for p in deepcopy(body[start[0]+1:stop[0]]):
+            if indexed:
+                def rename(m):
+                    base, sep, options = m[1].partition(":")
+                    return "[[" + base + "#" + str(i) + sep + options + "]]"
+                for t in texts(p):
+                    t[2] = macro.sub(rename, t[2])
+            copies.append(p)
+    body[start[0]:stop[0]+1] = copies
+    counts = Counter()
+    for prefix in ("document", "header", "footer"):
+        for path, part in parts.items():
+            if path.startswith("word/"+prefix):
+                for t in texts(part[1]):
+                    counts.update(macro.findall(t[2]))
+    expected["after"] = dict(counts)
+    return ["literal-block-delimiters"]
