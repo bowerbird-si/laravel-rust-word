@@ -280,6 +280,9 @@ def word_reader(case,expected):
         if k=="Link":
             return {"kind":"TextRun","Text":"","Elements":[{"kind":"Link","Source":args[0],"Text":args[1]}]}
         if k=="Field":
+            if args==["FILENAME"]:
+                rules.add("imported-field-results")
+                return {"kind":"TextRun","Text":"1","Elements":[{"kind":"Text","Text":"1"}]}
             return {"kind":"PreserveText"}
         if k=="TextRun":
             children=[]
@@ -296,6 +299,10 @@ def word_reader(case,expected):
             return
         for n,item in zip(nodes,items):
             k,args,children=(n+[[],[]])[:3]
+            # Our simple FILENAME writer supplies the cached value 1. On
+            # import this instruction becomes ordinary text.
+            if k=="Field" and args==["FILENAME"] and item=={"kind":"PreserveText"}:
+                item.update(input_item(n))
             if k=="Formula" and item=={"kind":"TextRun","Text":""} and args and args[0][0]=="fraction":
                 item["Elements"]=[{"kind":"Formula","Atoms":[["fraction",str(args[0][1]),str(args[0][2])]]}]
                 rules.add("read-math-paragraph")
@@ -709,6 +716,10 @@ def od_reader(case,want):
         if kind=="Title":
             return {"kind":"Title","Text":args[0],"Depth":str(args[1])}
         if kind=="Field":
+            if args==["FILENAME"]:
+                # The ODT writer emits an empty file-name element.
+                rules.add("imported-field-results")
+                return {"kind":"TextBreak"}
             return {"kind":"Field"}
         if kind=="Table":
             rows=[]

@@ -6,6 +6,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Changed
+
+- Apply document limits to repeated parts and reuse numbering definitions.
+- Keep text around inline items and stored results of imported fields.
+- Replace template names in one pass and save local files with mode `0600`.
+
 ### Added
 
 - The package scaffold, document specification and PHP conformance corpus.

@@ -74,11 +74,28 @@ The DOCX reader accepts DOCM, DOTX and DOTM main parts. Writing the imported mod
 
 The reader unwraps content controls and takes the first markup compatibility choice, or the fallback if no choice exists. Grouped text boxes share a frame. A page break or text box sharing a paragraph with text becomes a separate block. Links keep HTTP, HTTPS, mail, telephone and bookmark targets. Other links become plain text.
 
-Missing notes and unreadable embedded images are skipped. Unsupported chart and settings details can be omitted. Package integrity checks still apply to optional parts. Invalid XML, forbidden directives, checksum errors and resource limits can stop the import.
+Missing notes and unreadable embedded images are skipped. Unsupported chart and settings details can be omitted. Package integrity checks still apply to optional parts. Invalid XML in a part the reader uses, forbidden directives, checksum errors and resource limits can stop the import. Templates carry custom XML parts through as bytes.
 
 The binary DOC reader extracts the main Word 97–2003 story and direct bold formatting. It keeps field results, drops object and note markers, and turns cell, row and column boundaries into paragraphs. It omits secondary stories and embedded objects. Word 6/95 and encrypted documents are unsupported.
 
 HTML skips print headers and footers by default. Set `HtmlOptions::include_headers_and_footers` to include the default stories in header and footer elements around each section. Fields display their stored result. Page counters without a result stay empty. Formulas use MathML with a readable alternative in HTML, an embedded formula in ODT and linear text in RTF. ODT and HTML use nested lists. RTF records list levels and numbering in the document list table.
+
+## What survives a conversion
+
+A DOCX import keeps the stored text of fields. When writing DOCX, PAGE, NUMPAGES, SECTIONPAGES, DATE, TIME, REF, PAGEREF, SEQ, TOC and STYLEREF can still update. HYPERLINK can update when the target passes the link checks. Other imported instructions, including FILENAME, become ordinary text. A field without stored text can therefore disappear. Fields created by your application keep their instructions.
+
+Pictures, page breaks, text boxes, ruby text, formulas and ODT page or date fields can split a paragraph into blocks. The surrounding text keeps its order. Paragraph formatting and list numbers may change at a split.
+
+- ODT imports text, tables and lists. It can flatten text frames and lose page styles, tracked changes and drawing positions.
+- HTML imports a subset of HTML and CSS. Scripts and layout rules do not run. Remote images are skipped unless the application supplies the bytes.
+- RTF imports text and selected formatting. It skips body pictures and field instructions, and refuses code pages 65001, 932, 437 and 10000.
+- DOCX and binary DOC have the limits described above. Keep the original file if you need to preserve every part.
+
+## Saving and filling templates
+
+Files saved to a local path use mode `0600`. Saving replaces the destination with a temporary file created beside it. Batch replacement reads the original placeholders once. A value containing `${city}` stays literal even if the same batch sets `city`. The last value for a duplicate name wins.
+
+Field arguments `name`, `format` and `macro_name` are raw instruction text. Set them in application code. Never use user input for them.
 
 ## Next
 

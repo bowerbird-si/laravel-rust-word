@@ -1098,3 +1098,17 @@ upstream = "RTF list output"
 status = "diverged"
 reason = "Writes more than PHP. Keep list levels, counters and bullet markers using RTF list and override tables."
 core = false
+
+[[ability]]
+id = "imported-field-results"
+upstream = "Live fields read from Word documents"
+status = "diverged"
+reason = "Keep supported field instructions and their cached results. Other imported fields, including FILENAME, become their stored text."
+core = false
+
+[[ability]]
+id = "literal-batch-values"
+upstream = "Template values containing other placeholders"
+status = "diverged"
+reason = "Replace all names in one pass so inserted values remain literal."
+core = false
