@@ -3,6 +3,7 @@ import argparse
 import collections
 import json
 import os
+import posixpath
 from pathlib import Path
 import re
 import subprocess
@@ -38,7 +39,7 @@ def project(el, links):
         key = qname(key)
         if key in ("xml:space", "xml:id") or (key == "id" and name == "wp:docPr"):
             continue
-        attrs[key] = links.get(value, "unresolved") if key == "r:id" else value
+        attrs[key] = links.get(value, "unresolved") if key in ("r:id","r:embed","r:link","o:relid") else value
     out = [name, attrs or []]
     def add(text):
         if text and (text.strip() or name in ("w:t", "m:t", "text:p", "text:span", "p", "span")):
@@ -63,21 +64,38 @@ def package(file):
                 if re.fullmatch(r"Formula\d+/content.xml",name):
                     result[name] = [kinds.get(name),project(ET.fromstring(z.read(name)),{})]
             return result
-        types = {x.get("PartName", "").lstrip("/"): x.get("ContentType")
-                 for x in ET.fromstring(z.read("[Content_Types].xml"))}
-        links = {}
-        for link in ET.fromstring(z.read("word/_rels/document.xml.rels")):
-            name = "word/" + link.get("Target")
-            links[link.get("Id")] = [link.get("Type").split("/")[-1], types.get(name, "?"),
-                                      name in z.namelist()] + ([name] if name.endswith(".xml") else [])
+        declarations = ET.fromstring(z.read("[Content_Types].xml"))
+        types = {x.get("PartName").lstrip("/"): x.get("ContentType")
+                 for x in declarations if x.get("PartName")}
+        defaults = {x.get("Extension").lower(): x.get("ContentType")
+                    for x in declarations if x.get("Extension")}
+        def media_type(name):
+            return types.get(name, defaults.get(name.rsplit(".",1)[-1].lower(), "?"))
         result = {}
-        for name in z.namelist():
+        names = set(z.namelist())
+        for name in sorted(names):
             if not re.fullmatch(r"word/(document|header\d+|footer\d+|charts/chart\d+)\.xml", name):
                 continue
+            folder, leaf = posixpath.split(name)
+            rel_path = posixpath.join(folder, "_rels", leaf + ".rels")
+            links = {}
+            if rel_path in names:
+                for link in ET.fromstring(z.read(rel_path)):
+                    target = link.get("Target")
+                    if link.get("Id") in links:
+                        raise ValueError("duplicate relationship")
+                    if link.get("TargetMode") == "External":
+                        value = ["external",target]
+                    else:
+                        part = posixpath.normpath(posixpath.join(folder,target)).lstrip("/")
+                        value = [link.get("Type").split("/")[-1], media_type(part), part in names]
+                        if part.endswith(".xml"):
+                            value.append(part)
+                    links[link.get("Id")] = value
             root = ET.fromstring(z.read(name))
             if name == "word/document.xml":
                 root = next(n for n in root if qname(n.tag) == "w:body")
-            result[name] = [types[name], project(root, links)]
+            result[name] = [media_type(name), project(root, links)]
         return result
 
 
@@ -145,11 +163,7 @@ def prepare(c, file):
     if "template" in c:
         rec["template"] = []
         for op in c["template"]:
-            if op[0] == "cloneRowAndSetValues":
-                rec["template"].append(["cloneRow",op[1],len(op[2])])
-                for i, values in enumerate(op[2],1):
-                    rec["template"].extend(["setValue", f"{k}#{i}", val] for k,val in values.items())
-            elif op[0] == "setValues":
+            if op[0] == "setValues":
                 rec["template"].extend(["setValue", k, v] for k, v in op[1].items())
             elif op[0] == "setValue" and isinstance(op[1], list):
                 vals = op[2] if isinstance(op[2], list) else [op[2]] * len(op[1])
@@ -159,6 +173,25 @@ def prepare(c, file):
                 rec["image"] = str(ROOT / "assets" / "tile.png")
             else:
                 rec["template"].append(op)
+    def paragraph(args, index):
+        props = args[index] if len(args)>index else {}
+        fmt = dict(props) if isinstance(props,dict) else {}
+        if index==2 and len(args)>1 and isinstance(args[1],dict) and 'lineHeight' in args[1]:
+            fmt.setdefault('lineHeight',args[1]['lineHeight'])
+        if isinstance(fmt.get('lineHeight'),str):
+            try:
+                fmt['lineHeight']=float(fmt['lineHeight'].strip('% '))
+            except ValueError:
+                fmt['lineHeight']=0
+        for key in ['indent','hanging']:
+            if isinstance(fmt.get(key),int):
+                fmt.setdefault('indentation',{})['left' if key=='indent' else key]=fmt[key]*720
+        if isinstance(fmt.get('shading'),dict):
+            fmt['fill']=fmt['shading'].get('fill','')
+        for src,dst in [('spaceBefore','before'),('spaceAfter','after'),('spacingLineRule','lineRule')]:
+            if src in fmt:
+                fmt[dst]=fmt.pop(src)
+        return fmt
     def story(nodes):
         ps = []
         for n in nodes:
@@ -166,9 +199,9 @@ def prepare(c, file):
             if kind in ("Header", "Footer"):
                 sec[kind.lower()] = story(children)
             elif kind == "Text":
-                ps.append({"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
+                ps.append({"format":paragraph(args,2),"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
             elif kind == "TextRun":
-                ps.append({"runs": [r for p in story(children) for r in p.get("runs", [])]})
+                ps.append({"format":paragraph(args,0),"runs": [r for p in story(children) for r in p.get("runs", [])]})
             elif kind == "Table":
                 rows = []
                 for row in children:

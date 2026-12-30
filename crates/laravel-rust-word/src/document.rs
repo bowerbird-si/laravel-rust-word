@@ -74,6 +74,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Direct paragraph properties.
+    pub format: crate::ParagraphFormat,
     /// Optional table block preceding the paragraph content.
     pub table: Option<Table>,
     /// Ordered Office Math expression.

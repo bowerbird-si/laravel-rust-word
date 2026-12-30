@@ -12,7 +12,47 @@ fn a(v: &V) -> &[V] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 fn paragraph(v: &V) -> Paragraph {
-    let mut p = Paragraph::default();
+    let opt = &v["format"];
+    let integer = |x: &V| x.as_i64().map(|n| n as i32);
+    let mut p = Paragraph {
+        format: laravel_rust_word::ParagraphFormat {
+            alignment: s(&opt["alignment"]).into(),
+            text_alignment: s(&opt["textAlignment"]).into(),
+            keep_next: opt["keepNext"] == true,
+            keep_lines: opt["keepLines"] == true,
+            page_break_before: opt["pageBreakBefore"] == true,
+            contextual_spacing: opt["contextualSpacing"] == true,
+            suppress_auto_hyphens: opt["suppressAutoHyphens"] == true,
+            bidi: opt["bidi"] == true,
+            widow_control: opt["widowControl"].as_bool(),
+            before: integer(&opt["before"]),
+            after: integer(&opt["after"]),
+            spacing: integer(&opt["spacing"]),
+            line_height: opt["lineHeight"].as_f64(),
+            line_rule: s(&opt["lineRule"]).into(),
+            fill: s(&opt["fill"]).into(),
+            border_bottom_size: opt["borderBottomSize"].as_u64().unwrap_or_default() as u16,
+            indentation: opt["indentation"].as_object().map(|_| {
+                let val = |k: &str| integer(&opt["indentation"][k]).unwrap_or_default();
+                laravel_rust_word::Indentation {
+                    left: val("left"),
+                    right: val("right"),
+                    first_line: val("firstLine"),
+                    hanging: val("hanging"),
+                    first_line_chars: val("firstLineChars"),
+                }
+            }),
+            tabs: a(&opt["tabs"])
+                .iter()
+                .map(|v| laravel_rust_word::TabStop {
+                    kind: s(&v["type"]).into(),
+                    leader: s(&v["leader"]).into(),
+                    position: integer(&v["position"]).unwrap_or_default(),
+                })
+                .collect(),
+        },
+        ..Paragraph::default()
+    };
     if let Some(rows) = v["rows"].as_array() {
         p.table = Some(laravel_rust_word::Table {
             border: v["border"].as_u64().map(|n| n as u16),
@@ -165,6 +205,19 @@ fn observe(v: &V) -> io::Result<V> {
             match s(&op[0]) {
                 "setCheckbox" => t.set_checkbox(key, op[2] == true)?,
                 "setValue" => t.set_value(key, s(&op[2]), op[3].as_i64().unwrap_or(-1))?,
+                "cloneRowAndSetValues" => {
+                    let rows: Vec<Vec<_>> = a(&op[2])
+                        .iter()
+                        .map(|m| {
+                            m.as_object()
+                                .into_iter()
+                                .flatten()
+                                .map(|(k, v)| (k.as_str(), s(v)))
+                                .collect()
+                        })
+                        .collect();
+                    t.fill_rows(key, &rows.iter().map(Vec::as_slice).collect::<Vec<_>>())?
+                }
                 "cloneRow" => t.clone_row(key, op[2].as_u64().unwrap_or(1) as usize)?,
                 "deleteRow" => t.delete_row(key)?,
                 "setComplexValue" => t.set_rich(

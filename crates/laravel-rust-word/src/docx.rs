@@ -25,7 +25,7 @@ pub(crate) fn literal(x: &mut String, s: &str) -> io::Result<()> {
     }
     Ok(())
 }
-fn prop(x: &mut String, tag: &str, value: Option<&str>) -> io::Result<()> {
+pub(crate) fn prop(x: &mut String, tag: &str, value: Option<&str>) -> io::Result<()> {
     if let Some(v) = value {
         x.push_str(&format!("<w:{tag} w:val=\""));
         literal(x, v)?;
@@ -113,6 +113,7 @@ pub(crate) fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize, depth:
         } else {
             x.push_str("<w:p><w:pPr>");
             prop(x, "pStyle", p.style.as_deref())?;
+            p.format.write(x)?;
             x.push_str("</w:pPr>");
         }
         crate::math::write(x, &p.formula)?;

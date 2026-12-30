@@ -57,5 +57,8 @@ pub use media::ImageOptions;
 mod files;
 mod repair;
 
+mod paragraph;
+pub use paragraph::{Indentation, ParagraphFormat, TabStop};
+
 mod limits;
 pub use limits::{LimitError, PackageLimits};
