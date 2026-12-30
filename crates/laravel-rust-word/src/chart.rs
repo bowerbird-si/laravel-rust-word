@@ -58,6 +58,10 @@ fn chart_title(x: &mut String, title: &str) -> io::Result<()> {
 /// Inline chart. Set `kind` to `"line"` for a line chart.
 #[derive(Clone, Debug, Default)]
 pub struct Chart {
+    /// Cycle through these six-digit RGB values in point order.
+    pub colors: Vec<String>,
+    /// Request a three-dimensional plot where supported.
+    pub three_d: bool,
     /// Series data labels.
     pub labels: DataLabels,
     /// Category axis title.
@@ -92,12 +96,16 @@ pub struct Chart {
 impl Chart {
     pub(crate) fn inline(&self, x: &mut String, id: usize) {
         let w = if self.width == 0 { 1000000 } else { self.width };
+        let number = id + 6;
         let h = if self.height == 0 { 1000000 } else { self.height };
-        x.push_str(&format!(r#"<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="{DRAWING}" xmlns:c="{CHART}"><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{id}" name="Chart {id}"/><a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="chart{id}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#))
+        x.push_str(&format!(r#"<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="{DRAWING}" xmlns:c="{CHART}"><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{id}" name="Chart{number}"/><a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="chart{id}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#))
     }
     pub(crate) fn xml(&self) -> io::Result<Vec<u8>> {
         let mut x = format!(r#"<c:chartSpace xmlns:c="{CHART}" xmlns:a="{DRAWING}"><c:chart>"#);
         chart_title(&mut x, &self.title)?;
+        if self.title.is_empty() {
+            x.push_str(r#"<c:autoTitleDeleted val="1"/>"#);
+        }
         let (k, group) = if let Some(k) = self.kind.strip_prefix("percent_stacked_") {
             (k, "percentStacked")
         } else if let Some(k) = self.kind.strip_prefix("stacked_") {
@@ -120,17 +128,41 @@ impl Chart {
             _ => ("pie", String::new()),
         };
         let axes = !matches!(kind, "pie" | "doughnut");
-        x.push_str(&format!("<c:plotArea><c:layout/><c:{kind}Chart>{extra}"));
+        let suffix = if self.three_d && !matches!(kind, "radar" | "scatter" | "doughnut") {
+            "3D"
+        } else {
+            ""
+        };
+        x.push_str(&format!("<c:plotArea><c:layout/><c:{kind}{suffix}Chart>{extra}"));
         x.push_str(&format!(r#"<c:varyColors val="{}"/>"#, u8::from(!axes)));
         if self.series.is_empty() {
             return Err(invalid("missing chart series"));
         }
+        let mut point = 0;
         for (i, s) in self.series.iter().enumerate() {
+            if s.categories.is_empty() && s.values.is_empty() {
+                return Err(invalid("missing chart data"));
+            }
             x.push_str(&format!(r#"<c:ser><c:idx val="{i}"/><c:order val="{i}"/>"#));
             if !s.name.is_empty() {
                 x.push_str("<c:tx><c:v>");
                 literal(&mut x, &s.name)?;
                 x.push_str("</c:v></c:tx>")
+            }
+            if kind == "scatter" {
+                x.push_str("<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>");
+            } else if !self.colors.is_empty() {
+                for j in 0..s.values.len() {
+                    let color = &self.colors[point % self.colors.len()];
+                    point += 1;
+                    if !crate::html::rgb(color) {
+                        return Err(invalid("invalid chart colour"));
+                    }
+                    if x.len() > MAX {
+                        return Err(invalid("chart limit"));
+                    }
+                    x.push_str(&format!(r#"<c:dPt><c:idx val="{j}"/><c:spPr><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></c:spPr></c:dPt>"#));
+                }
             }
             self.labels.write(&mut x);
             let (a, b, lit) = if kind == "scatter" {
@@ -171,13 +203,16 @@ impl Chart {
             }
             x.push_str(&format!("</c:numLit></c:{b}></c:ser>"));
         }
+        if kind == "bar" && group != "clustered" && !self.three_d {
+            x.push_str(r#"<c:overlap val="100"/>"#);
+        }
         if kind == "doughnut" {
             x.push_str(r#"<c:holeSize val="75"/>"#)
         }
         if axes {
             x.push_str(r#"<c:axId val="1"/><c:axId val="2"/>"#)
         }
-        x.push_str(&format!("</c:{kind}Chart>"));
+        x.push_str(&format!("</c:{kind}{suffix}Chart>"));
         if axes {
             for (i, pos) in ["b", "l"].iter().enumerate() {
                 let tag = if i == 0 && kind != "scatter" {
@@ -186,10 +221,15 @@ impl Chart {
                     "valAx"
                 };
                 x.push_str(&format!(r#"<c:{tag}><c:axId val="{}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{pos}"/>"#,i+1));
-                if [self.grid_x, self.grid_y][i] {
+                if kind == "radar" || [self.grid_x, self.grid_y][i] {
                     x.push_str("<c:majorGridlines/>");
                 }
-                chart_title(&mut x, [&self.category_title, &self.value_title][i])?;
+                let title = [&self.category_title, &self.value_title][i];
+                if !title.is_empty() {
+                    x.push_str(r#"<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang="en-US"/><a:t>"#);
+                    literal(&mut x, title)?;
+                    x.push_str(r#"</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>"#);
+                }
                 let tick = match self.major_tick.as_str() {
                     t @ ("in" | "out" | "cross") => t,
                     _ => "none",
@@ -202,7 +242,11 @@ impl Chart {
                 } else {
                     "none"
                 };
-                x.push_str(&format!(r#"<c:majorTickMark val="{tick}"/><c:minorTickMark val="none"/><c:tickLblPos val="{label}"/><c:crossAx val="{}"/><c:crosses val="autoZero"/></c:{tag}>"#,2-i));
+                x.push_str(&format!(r#"<c:majorTickMark val="{tick}"/><c:minorTickMark val="none"/><c:tickLblPos val="{label}"/><c:spPr><a:ln><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></c:spPr><c:crossAx val="{}"/><c:crosses val="autoZero"/>"#,2-i));
+                if tag == "catAx" {
+                    x.push_str(r#"<c:auto val="1"/>"#);
+                }
+                x.push_str(&format!("</c:{tag}>"));
             }
         }
         x.push_str("</c:plotArea>");
@@ -212,7 +256,7 @@ impl Chart {
                 self.legend
             ))
         }
-        x.push_str("</c:chart></c:chartSpace>");
+        x.push_str("</c:chart><c:spPr><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>");
         Ok(x.into_bytes())
     }
 }

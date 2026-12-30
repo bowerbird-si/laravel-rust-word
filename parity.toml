@@ -1009,3 +1009,59 @@ upstream = "RTF rtf-read-stories"
 status = "diverged"
 reason = "Reads more than PHP. Read running stories separately from the main text."
 core = false
+
+[[ability]]
+id = "chart-order"
+upstream = "Chart XML order"
+status = "diverged"
+reason = "PHP writes invalid XML here. Order chart children according to the chart schema."
+core = false
+
+[[ability]]
+id = "chart-group"
+upstream = "Chart XML group"
+status = "diverged"
+reason = "PHP writes invalid XML here. Supply the required standard grouping for line plots."
+core = false
+
+[[ability]]
+id = "chart-overlap"
+upstream = "Chart XML overlap"
+status = "diverged"
+reason = "PHP writes invalid XML here. Omit bar overlap from other plot types."
+core = false
+
+[[ability]]
+id = "chart-axis-auto"
+upstream = "Chart XML axis-auto"
+status = "diverged"
+reason = "PHP writes invalid XML here. Omit category-only auto from numeric axes."
+core = false
+
+[[ability]]
+id = "chart-axis-color"
+upstream = "Chart XML axis-color"
+status = "diverged"
+reason = "PHP writes invalid XML here. Specify the required drawing colour for axis fills."
+core = false
+
+[[ability]]
+id = "chart-name"
+upstream = "Chart XML name"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use literal series names when there is no series formula."
+core = false
+
+[[ability]]
+id = "chart-title-escaping"
+upstream = "Chart XML title-escaping"
+status = "diverged"
+reason = "PHP writes invalid XML here. Escape XML metacharacters in chart titles."
+core = false
+
+[[ability]]
+id = "chart-zero-title"
+upstream = "Chart titles containing the single digit zero"
+status = "diverged"
+reason = "Writes more than PHP. Keep an explicit zero as the chart title."
+core = false

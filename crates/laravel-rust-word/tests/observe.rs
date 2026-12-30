@@ -460,6 +460,23 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 .collect(),
             values: a(&args[2]).iter().filter_map(V::as_f64).collect(),
         });
+        chart.grid_y = style["showGridY"] == true;
+        chart.show_axis_labels = style["showAxisLabels"] == true;
+        chart.category_title = s(&style["categoryAxisTitle"]).into();
+        chart.value_title = s(&style["valueAxisTitle"]).into();
+        chart.three_d = style["3d"] == true;
+        chart.colors = a(&style["colors"]).iter().map(|x| s(x).to_owned()).collect();
+        chart.labels.percent = style["dataLabelOptions"]["showPercent"] == true;
+        for more in a(&v["series"]) {
+            chart.series.push(Series {
+                name: s(&more[2]).into(),
+                categories: a(&more[0])
+                    .iter()
+                    .map(|x| x.as_str().map(String::from).unwrap_or_else(|| x.to_string()))
+                    .collect(),
+                values: a(&more[1]).iter().filter_map(V::as_f64).collect(),
+            });
+        }
         p.chart = Some(chart)
     }
     for atom in a(&v["formula"]) {
@@ -927,7 +944,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="inline checkbox"{"BadMethodCallException"}else if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="inline checkbox"{"BadMethodCallException"}else if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"|"missing chart data"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

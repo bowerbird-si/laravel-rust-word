@@ -137,7 +137,8 @@ pub(crate) fn paragraphs(
         if x.len() > MAX {
             return Err(invalid("output exceeds 128 MiB"));
         }
-        if p.picture.as_ref().is_some_and(|p| p.watermark)
+        if p.chart.is_some() && p.style.is_none() && p.format == crate::ParagraphFormat::default()
+            || p.picture.as_ref().is_some_and(|p| p.watermark)
             || p.runs.len() == 1
                 && p.runs[0].link.is_some()
                 && !p.runs[0].html_link

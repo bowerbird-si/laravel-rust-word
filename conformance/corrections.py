@@ -964,3 +964,89 @@ def rtf_reader(case,want):
                 rules.add("rtf-read-notes" if any(c[0]=="Footnote" for c in children) else "rtf-read-text")
             pos+=len(extra)
     return sorted(rules)
+
+
+def chart_rules(case,want):
+    if not isinstance(want,dict):
+        return []
+    rules=set()
+    if "_title_reference" in case and want=={"error":"UnexpectedValueException"}:
+        n=case["nodes"][0][2][0]
+        if n[0]=="Chart" and any(k in n[1][3]["title"] for k in "<&"):
+            companion=case["_title_reference"]
+            title=companion["word/charts/chart1.xml"][1][2][2]
+            if title[0]=="c:title" and title[2][2][4][3][3]==["a:t",[],"TitleWithoutMarkup"]:
+                title[2][2][4][3][3][2]=n[1][3]["title"]
+                want.clear()
+                want.update(companion)
+                rules.add("chart-title-escaping")
+    parts=want.get("parts",want)
+    old,new="word/charts/chart7.xml","word/charts/chart1.xml"
+    if old in parts and new not in parts and "template" in case:
+        # Resolve the reference's allocated part name only for a valid chart relationship.
+        def rename(node):
+            if node==["c:chart",{"r:id":["chart",parts[old][0],True,old]}]:
+                node[1]["r:id"][-1]=new
+                return True
+            return any(rename(c) for c in node[2:] if isinstance(c,list))
+        if rename(parts["word/document.xml"][1]):
+            parts[new]=parts.pop(old)
+    if new not in parts:
+        return sorted(rules)
+    def order(n,names):
+        keys=["c:"+s for s in names.split()]
+        if all(c[0] in keys for c in n[2:]):
+            fixed=sorted(n[2:],key=lambda c:keys.index(c[0]))
+            if fixed!=n[2:]:
+                rules.add("chart-order")
+                n[2:]=fixed
+    def remove(n,child,rule):
+        if child in n[2:]:
+            n.remove(child)
+            rules.add(rule)
+    chart=parts[new][1][2]
+    if chart[2]==["c:autoTitleDeleted",{"val":"1"}] and case.get("nodes"):
+        node=case["nodes"][0][2][0]
+        if node[0]=="Chart" and len(node[1])>3 and node[1][3].get("title")=="0":
+            run=["a:r",[],["a:rPr",[]],["a:t",[],"0"]]
+            para=["a:p",[],["a:pPr",[],["a:defRPr",[]]],run,["a:endParaRPr",[]]]
+            chart[2]=["c:title",[],["c:tx",[],["c:rich",[],["a:bodyPr",[]],["a:lstStyle",[]],para]]]
+            rules.add("chart-zero-title")
+    order(chart,"title autoTitleDeleted plotArea legend")
+    area=next(c for c in chart[2:] if c[0]=="c:plotArea")
+    plot=area[3]
+    if plot[0]!="c:barChart":
+        remove(plot,["c:overlap",{"val":"100"}],"chart-overlap")
+    if plot[0]=="c:lineChart" and not any(c[0]=="c:grouping" for c in plot[2:]):
+        plot.insert(2,["c:grouping",{"val":"standard"}])
+        rules.add("chart-group")
+    order(plot,"barDir grouping radarStyle scatterStyle varyColors ser holeSize overlap axId")
+    for series in plot[2:]:
+        if series[0]!="c:ser":
+            continue
+        order(series,"idx order tx spPr dPt dLbls cat val xVal yVal")
+        for c in series[2:]:
+            if c[0]=="c:dLbls":
+                order(c,"showLegendKey showVal showCatName showSerName showPercent showBubbleSize showLeaderLines")
+            if c[0]=="c:tx" and c[2][0]=="c:strRef":
+                value=c[2][2][3][2]
+                if c[2]==["c:strRef",[],["c:strCache",[],["c:ptCount",{"val":"1"}],["c:pt",{"idx":"0"},value]]] and value[0]=="c:v":
+                    c[2]=value
+                    rules.add("chart-name")
+            if plot[0]=="c:scatterChart" and c[0]=="c:xVal" and c[2][0]=="c:strLit":
+                c[2][0]="c:numLit"
+                rules.add("scatter-x")
+    for axis in area[4:]:
+        if axis[0] not in ("c:catAx","c:valAx"):
+            continue
+        if plot[0]=="c:scatterChart" and axis[0]=="c:catAx":
+            axis[0]="c:valAx"
+            rules.add("scatter-x")
+        if axis[0]=="c:valAx":
+            remove(axis,["c:auto",{"val":"1"}],"chart-axis-auto")
+        for c in axis[2:]:
+            if c==["c:spPr",[],["a:ln",[],["a:solidFill",[]]]]:
+                c[2][2].append(["a:schemeClr",{"val":"tx1"}])
+                rules.add("chart-axis-color")
+        order(axis,"axId scaling delete axPos majorGridlines title majorTickMark minorTickMark tickLblPos spPr crossAx crosses auto")
+    return sorted(rules)

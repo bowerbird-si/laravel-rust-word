@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import rtf_reader,rtf_writer,od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import chart_rules, rtf_reader,rtf_writer,od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -514,7 +514,9 @@ def prepare(c, file):
                     if isinstance(args[0],str):
                         style["name"]=args[0]
                 ps.append({"rows":rows,"border":props.get("borderSize"),"tableStyle":style,"rowStyles":rowstyles})
-            elif kind in ("Chart", "Formula"):
+            elif kind=="Chart":
+                ps.append({"chart":args,"series":children})
+            elif kind=="Formula":
                 ps.append({kind.lower(): args})
             elif kind == "Import":
                 rec["import"] = args[0]
@@ -576,7 +578,7 @@ def prepare(c, file):
         rec["editing"]=c["protection"].get("editing")
         if set(c["protection"])-{"editing"}:
             unsupported.add("protection.verifier")
-    unsupported.update(set(c) - {"reader","writer","note","defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    unsupported.update(set(c) - {"_title_reference","reader","writer","note","defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
@@ -601,14 +603,14 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("rtf-title","rtf-table","rtf-link","rtf-line","rtf-page","rtf-list","rtf-image","rtf-ruby","rtf-field","rtf-note","rtf-math","rtf-header","rtf-unicode-astral","odt-list","odt-image","odt-table","odt-page","odt-field","odt-link","odt-change","odt-ruby","odt-note","odt-title","odt-header","odt-line","import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and (case["id"].startswith(("charts-","template-chart-")) or case["id"] in ("rtf-title","rtf-table","rtf-link","rtf-line","rtf-page","rtf-list","rtf-image","rtf-ruby","rtf-field","rtf-note","rtf-math","rtf-header","rtf-unicode-astral","odt-list","odt-image","odt-table","odt-page","odt-field","odt-link","odt-change","odt-ruby","odt-note","odt-title","odt-header","odt-line","import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link")) and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             want,read_rules=word_reader(case,want)
             if case.get("read")=="HTML" and case.get("input")=="plain" and want=={"kind":"PhpWord","Sections":[{"kind":"Section"}]}:
                 want["Sections"][0]["Elements"]=[{"kind":"Text","Text":"plain"}]
                 read_rules.append("html-body-text")
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + rtf_writer(case,want) + rtf_reader(case,want) + html_input(case,want) + html_reader(case,want)
+            rules = chart_rules(case,want) + standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + rtf_writer(case,want) + rtf_reader(case,want) + html_input(case,want) + html_reader(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)
@@ -641,6 +643,11 @@ def main():
             else:
                 cases.append(c)
         expected.update({v["id"]: v["out"] for v in json.loads(output.read_text())["cases"]})
+    if args.generated and (file:=args.generated/"chart-titles.out").exists():
+        companion={v["id"]:v["out"] for v in json.loads(file.read_text())["cases"]}
+        for case in cases:
+            if case["id"] in companion and expected[case["id"]]=={"error":"UnexpectedValueException"}:
+                case["_title_reference"]=companion[case["id"]]
     for start in range(0, len(cases), 2000):
         run(args.language, cases[start:start+2000], expected, rows, args.samples)
     args.report.write_text(json.dumps(rows, indent=2))

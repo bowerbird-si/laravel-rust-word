@@ -56,3 +56,30 @@ fn template_chart() -> std::io::Result<()> {
     z.by_name("word/charts/chart1.xml")?;
     Ok(())
 }
+
+#[test]
+fn palette() -> Result<(), Box<dyn std::error::Error>> {
+    let mut d = Document::default();
+    let mut c = Chart {
+        kind: "pie".into(),
+        three_d: true,
+        colors: vec!["123456".into(), "abcdef".into()],
+        series: vec![Series {
+            name: String::new(),
+            categories: vec!["X".into(), "Y".into(), "Z".into()],
+            values: vec![1., 2., 3.],
+        }],
+        ..Default::default()
+    };
+    d.section().paragraph().chart = Some(c.clone());
+    let mut zip = zip::ZipArchive::new(Cursor::new(d.docx()?))?;
+    let mut x = String::new();
+    zip.by_name("word/charts/chart1.xml")?.read_to_string(&mut x)?;
+    assert!(
+        x.contains("<c:pie3DChart>") && x.matches("123456").count() == 2 && x.matches("abcdef").count() == 1
+    );
+    c.colors = vec!["invalid".into()];
+    d.section().paragraph().chart = Some(c);
+    assert!(d.docx().is_err());
+    Ok(())
+}
