@@ -8,4 +8,12 @@ Choose the download name and storage destination in application code. Finish ser
 
 Only use the XML replacement methods with markup your application controls. The story transformation callback receives document XML. If you connect an XSLT engine, choose the stylesheet in your application, disable external documents, includes, file and network access and extension functions, and enforce time and output limits. Return an error to discard every edit in the batch.
 
+## Package read limits
+
+The default ceilings are 32 MiB for input, 32 MiB per expanded entry, 128 MiB of expanded data and 4,096 ZIP entries. Lower any of them for a particular read. Zero leaves the default in place.
+
+For example, `let limits = PackageLimits { input_bytes: 4 << 20, entries: 256, ..Default::default() };` sets a 4 MiB input budget and a 256-entry maximum. Pass it to `Template::open_with_limits`, `Document::from_docx_with_limits` or `Document::from_odt_with_limits`. The inner I/O error can be downcast to `LimitError`.
+
+These settings apply to ZIP input. They do not change output, image or XML limits.
+
 Report problems privately as described in [the security policy](../SECURITY.md).
