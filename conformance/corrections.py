@@ -919,7 +919,7 @@ def rtf_reader(case,want):
                 out.extend(paragraph([]) for _ in range(args[0]))
         return out
     def reference_text(s):
-        return html.escape("".join(c for c in s if " "<=c<="~"),quote=False)
+        return "".join(c for c in s if " "<=c<="~").replace("<","&lt;").replace(">","&gt;")
     def same_content(paras,original):
         if len(paras)!=len(original):
             return False

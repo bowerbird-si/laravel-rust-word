@@ -82,9 +82,6 @@ impl Document {
                     w.body.push('}');
                 }
             }
-            if !s.header.is_empty() || !s.footer.is_empty() {
-                w.reset = true;
-            }
             w.blocks(&s.paragraphs, false, 0)?;
         }
         let mut out = String::from(r"{\rtf1\ansi\ansicpg1252\uc1{\fonttbl");
@@ -254,13 +251,15 @@ impl RichWriter {
                     }
                     self.body.push_str(r"\row");
                 }
-                self.reset = false;
+
                 self.body.push_str(r"\pard");
                 continue;
             }
             if let Some(b) = &p.text_box {
                 self.body.push_str(r"{\plain ");
+                let old = self.reset;
                 self.blocks(&b.content, true, depth + 1)?;
+                self.reset = old;
                 self.body.push('}');
                 continue;
             }
@@ -306,6 +305,9 @@ impl RichWriter {
                 text(x, &v.text)?;
                 x.push('}');
             } else if p.runs.len() == 1 && p.runs[0].link.is_some() {
+                if depth <= 1 {
+                    self.reset = true;
+                }
                 self.runs(&p.runs, depth)?;
             } else {
                 let align = match p.format.alignment.as_str() {
@@ -317,7 +319,9 @@ impl RichWriter {
                 };
                 if !cell && (self.reset || !align.is_empty()) {
                     x.push_str(r"\pard\nowidctlpar");
-                    self.reset = !align.is_empty();
+                }
+                if depth <= 1 {
+                    self.reset = !align.is_empty() || p.runs.len() > 1 || !self.reset;
                 }
                 x.push_str(align);
                 let group = p.runs.len() > 1;
