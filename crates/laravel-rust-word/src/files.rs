@@ -26,3 +26,75 @@ impl Template {
         Ok(())
     }
 }
+
+impl Template {
+    /// Iterate over the member names in lexical order.
+    pub fn parts(&self) -> impl Iterator<Item = &str> {
+        self.parts.keys().map(String::as_str)
+    }
+    /// Borrow an existing package member without following links.
+    pub fn part(&self, name: &str) -> Option<&[u8]> {
+        self.parts.get(name).map(Vec::as_slice)
+    }
+    /// Replace one trusted member. Commit only after reopening the package.
+    pub fn replace_part(&mut self, name: &str, data: &[u8]) -> io::Result<()> {
+        if !self.parts.contains_key(name) {
+            return Err(crate::docx::invalid("missing part"));
+        }
+        if data.len() > self.limits.entry_bytes {
+            return Err(crate::limits::limit("entry bytes", self.limits.entry_bytes));
+        }
+        let mut parts = self.parts.clone();
+        parts.insert(name.to_owned(), data.to_vec());
+        let next = Self::open_package(&crate::docx::pack(&parts)?, false, self.limits)?;
+        self.parts = next.parts;
+        self.stories = next.stories;
+        Ok(())
+    }
+    /// Save a private DOCX. Dropping the returned file removes the temporary path.
+    pub fn temporary_file(&self, dir: impl AsRef<Path>) -> io::Result<tempfile::NamedTempFile> {
+        let mut file = tempfile::Builder::new().suffix(".docx").tempfile_in(dir)?;
+        file.write_all(&self.save()?)?;
+        std::io::Seek::rewind(&mut file)?;
+        Ok(file)
+    }
+    /// Reject declared external relationships, macros, controls and embedded packages.
+    /// This does not guarantee that an arbitrary template is safe to open.
+    pub fn reject_active_content(&self) -> io::Result<()> {
+        let reject = || crate::docx::invalid("disallowed template content");
+        for (n, b) in &self.parts {
+            let key = n.to_ascii_lowercase();
+            if ["vbaproject", "/activex/", "/embeddings/"]
+                .iter()
+                .any(|k| key.contains(k))
+            {
+                return Err(reject());
+            }
+            if key != "[content_types].xml" && !key.ends_with(".rels") {
+                continue;
+            }
+            for a in crate::template::parse(b)?
+                .descendants()
+                .flat_map(|n| n.attributes())
+            {
+                let v = a.value().to_ascii_lowercase();
+                if (a.name() == "TargetMode" && v != "internal")
+                    || (matches!(a.name(), "ContentType" | "Type")
+                        && [
+                            "vbaproject",
+                            "macroenabled",
+                            "activex",
+                            "oleobject",
+                            "/relationships/package",
+                            "/relationships/control",
+                        ]
+                        .iter()
+                        .any(|k| v.contains(k)))
+                {
+                    return Err(reject());
+                }
+            }
+        }
+        Ok(())
+    }
+}
