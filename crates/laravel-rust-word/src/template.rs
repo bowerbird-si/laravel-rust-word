@@ -69,8 +69,8 @@ pub(crate) fn parse(b: &[u8]) -> io::Result<roxmltree::Document<'_>> {
 pub struct Template {
     pub(crate) parts: Parts,
     pub(crate) stories: Vec<String>,
-    left: String,
-    right: String,
+    pub(crate) left: String,
+    pub(crate) right: String,
 }
 struct Span<'a> {
     range: Range<usize>,
@@ -175,22 +175,21 @@ impl Template {
                     if !split {
                         group += 1
                     }
-                    if let Some(text) = n.text() {
-                        let raw = &xml[n.range()];
-                        let start = raw.find('>').ok_or_else(|| invalid("text start"))?;
-                        let end = raw.rfind('<').ok_or_else(|| invalid("text end"))?;
-                        let tag = raw[1..start].split_whitespace().next().unwrap_or_default();
-                        let prefix = tag.strip_suffix('t').unwrap_or_default();
-                        let range = n.range().start + start + 1..n.range().start + end;
-                        if range.start > range.end {
-                            return Err(invalid("text range"));
-                        }
+                    let raw = &xml[n.range()];
+                    let tag = raw[1..]
+                        .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                        .next()
+                        .unwrap_or_default();
+                    let prefix = tag.strip_suffix('t').unwrap_or_default();
+                    for child in n.children().filter(|c| c.is_text()) {
+                        let range = child.range();
+                        let text = child.text().unwrap_or_default();
                         spans.push(Span {
                             range,
                             text,
                             group,
                             prefix,
-                        })
+                        });
                     }
                 }
                 _ => {}
@@ -267,6 +266,7 @@ impl Template {
             return Ok(None);
         }
         append(&mut output, &xml[source..])?;
+        parse(output.as_bytes())?;
         Ok(Some(output.into_bytes()))
     }
     /// Discover exact names in story order, e.g. `t.variables()?`.
@@ -472,4 +472,26 @@ fn paragraph_text(p: roxmltree::Node<'_, '_>) -> String {
         })
         .filter_map(|c| c.text())
         .collect()
+}
+impl Template {
+    /// Apply ordered replacements atomically, e.g. `t.set_values(&[("city", "Paris")])?`.
+    pub fn set_values(&mut self, values: &[(&str, &str)]) -> io::Result<()> {
+        let mut next = Self {
+            parts: self.parts.clone(),
+            stories: self.stories.clone(),
+            left: self.left.clone(),
+            right: self.right.clone(),
+        };
+        let mut work = 512usize << 20;
+        for &(name, value) in values {
+            for part in &next.stories {
+                work = work
+                    .checked_sub(next.parts[part].len())
+                    .ok_or_else(|| invalid("template work limit"))?
+            }
+            next.set_value(name, value, -1)?;
+        }
+        self.parts = next.parts;
+        Ok(())
+    }
 }

@@ -100,3 +100,13 @@ fn failed_edits_preserve_values() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(before, t.save()?);
     Ok(())
 }
+#[test]
+fn sequential() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("${x} ${y}");
+    let mut w = Template::open(&d.docx()?)?;
+    w.set_values(&[("x", "${y}"), ("y", "done")])?;
+    let doc = Document::from_docx(&w.save()?)?;
+    assert_eq!(doc.sections[0].paragraphs[0].runs[0].text, "done done");
+    Ok(())
+}
