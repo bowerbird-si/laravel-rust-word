@@ -2198,7 +2198,6 @@ dependencies = [
  "getrandom 0.4.4",
  "image",
  "laravel-rust",
- "png",
  "roxmltree",
  "scraper",
  "serde_json",

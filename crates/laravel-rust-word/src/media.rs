@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Cursor},
+    io,
 };
 /// Optional SetImageValue overrides. `ImageOptions::default()` preserves the aspect ratio.
 #[derive(Clone, Debug, Default)]
@@ -18,6 +18,8 @@ pub struct ImageOptions {
     pub height: Option<String>,
     /// Fit inside the requested box.
     pub ratio: Option<bool>,
+    /// Maximum replacements per story. None replaces all.
+    pub limit: Option<usize>,
 }
 fn size(raw: &str, default: f64) -> (f64, &str) {
     if raw == "auto" {
@@ -112,13 +114,16 @@ fn add_rel(parts: &mut Parts, story: &str, target: &str, kind: &str) -> io::Resu
     Ok(id)
 }
 impl Template {
-    /// Insert a PNG from a lazy supplier, e.g. `t.set_image("logo",options,||Ok(data))?`.
+    /// Insert a PNG, JPEG or GIF from a lazy supplier, e.g. `t.set_image("logo",options,||Ok(data))?`.
     pub fn set_image(
         &mut self,
         name: &str,
         options: ImageOptions,
         load: impl FnOnce() -> io::Result<Vec<u8>>,
     ) -> io::Result<()> {
+        if options.limit == Some(0) {
+            return Ok(());
+        }
         let prefix = format!("{name}:");
         let matches = |k: &str| k == name || k.starts_with(&prefix);
         let variables = self.variables()?;
@@ -126,28 +131,10 @@ impl Template {
             return Ok(());
         }
         let image = load()?;
-        if image.len() > 16 << 20 {
-            return Err(invalid("image limit"));
-        }
-        let mut reader = png::Decoder::new(Cursor::new(&image))
-            .read_info()
-            .map_err(|_| invalid("invalid PNG"))?;
-        let info = reader.info();
-        let (w, h) = (info.width, info.height);
-        if u64::from(w) * u64::from(h) > 32_000_000 || info.animation_control.is_some() {
-            return Err(invalid("image pixel or frame limit"));
-        }
-        let mut decoded = vec![
-            0;
-            reader
-                .output_buffer_size()
-                .filter(|n| *n <= MAX)
-                .ok_or_else(|| invalid("decoded image limit"))?
-        ];
-        reader
-            .next_frame(&mut decoded)
-            .map_err(|_| invalid("invalid PNG data"))?;
-        drop(decoded);
+        let pic = crate::Picture::with_limits(&image, Default::default(), self.limits)?;
+        let kind = pic.kind;
+        let (w, h) = pic.dimensions();
+        let (w, h) = (w as u32, h as u32);
         let mut next = self.parts.clone();
         let mut media = HashMap::new();
         let mut total: usize = next.values().map(Vec::len).sum();
@@ -169,7 +156,7 @@ impl Template {
                 String::clone(v)
             } else {
                 let target = (1..=4097)
-                    .map(|i| format!("media/image{i}.png"))
+                    .map(|i| format!("media/image{i}.{kind}"))
                     .find(|n| !next.contains_key(&format!("{dir}{n}")))
                     .ok_or_else(|| invalid("media part limit"))?;
                 total += image.len();
@@ -182,7 +169,7 @@ impl Template {
                 literal(&mut safe, &format!("{dir}{target}"))?;
                 let types = insert_xml(
                     &next["[Content_Types].xml"],
-                    &format!(r#"<Override PartName="/{safe}" ContentType="image/png"/>"#),
+                    &format!(r#"<Override PartName="/{safe}" ContentType="image/{kind}"/>"#),
                 )?;
                 next.insert("[Content_Types].xml".into(), types);
                 target
@@ -193,8 +180,14 @@ impl Template {
                 let style = options.dimensions(k.strip_prefix(&prefix).unwrap_or_default(), w, h);
                 replacements.insert(k,format!(r##"<w:pict xmlns:w="{WORDNS}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="{RELNS}"><v:shape type="#_x0000_t75" filled="f" stroked="f" style="{style}"><v:imagedata r:id="{id}" o:title=""/></v:shape></w:pict>"##));
             }
+            let mut left = options.limit.unwrap_or(usize::MAX);
             if let Some(b) = self.scan(&self.parts[story], true, |key| {
-                replacements.get(key).map(String::as_str)
+                if left == 0 {
+                    return None;
+                }
+                let v = replacements.get(key)?;
+                left -= 1;
+                Some(v.as_str())
             })? {
                 total = total - self.parts[story].len() + b.len();
                 if total > MAX {
@@ -264,6 +257,51 @@ impl Template {
         };
         tmp.patch_main(range, &x)?;
         self.parts = tmp.parts;
+        Ok(())
+    }
+}
+
+impl Template {
+    /// Replace several image names atomically. Source zero is the fallback
+    /// when fewer option records than names are supplied. Load only matches.
+    pub fn set_images(
+        &mut self,
+        names: &[&str],
+        options: &[ImageOptions],
+        mut load: impl FnMut(usize) -> io::Result<Vec<u8>>,
+    ) -> io::Result<()> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        if options.is_empty() {
+            return Err(invalid("missing image options"));
+        }
+        let mut next = Self {
+            parts: self.parts.clone(),
+            stories: self.stories.clone(),
+            left: self.left.clone(),
+            right: self.right.clone(),
+            limits: self.limits,
+        };
+        let mut work = 512usize << 20;
+        let mut fallback = None;
+        for (i, &name) in names.iter().enumerate() {
+            let source = if i < options.len() { i } else { 0 };
+            let cost = next.parts.values().map(Vec::len).sum::<usize>();
+            work = work
+                .checked_sub(cost)
+                .ok_or_else(|| invalid("image batch limit"))?;
+            next.set_image(name, options[source].clone(), || {
+                if source != 0 {
+                    return load(source);
+                }
+                if fallback.is_none() {
+                    fallback = Some(load(0)?)
+                }
+                fallback.clone().ok_or_else(|| invalid("missing image"))
+            })?;
+        }
+        self.parts = next.parts;
         Ok(())
     }
 }

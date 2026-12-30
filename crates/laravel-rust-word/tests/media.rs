@@ -38,3 +38,31 @@ fn empty_dimensions() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn image_batch() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("${a} ${a} ${b}");
+    let mut t = Template::open(&d.docx()?)?;
+    let tile = include_bytes!("../../../conformance/assets/tile.png");
+    let mut opts = [ImageOptions::default(), ImageOptions::default()];
+    assert!(
+        t.set_images(&["a", "b"], &opts, |i| Ok(if i == 0 {
+            tile.to_vec()
+        } else {
+            vec![1]
+        }))
+        .is_err()
+    );
+    assert_eq!(t.variables()?, vec![("a".to_string(), 2), ("b".to_string(), 1)]);
+    opts[0].limit = Some(1);
+    let mut calls = 0;
+    t.set_images(&["a", "absent", "b"], &opts, |i| {
+        calls += 1;
+        assert_eq!(i, 0);
+        Ok(tile.to_vec())
+    })?;
+    assert_eq!(calls, 1);
+    assert_eq!(t.variables()?, vec![("a".to_string(), 1)]);
+    Ok(())
+}

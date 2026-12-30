@@ -827,6 +827,7 @@ fn observe(v: &V) -> io::Result<V> {
                             width: dimension("width"),
                             height: dimension("height"),
                             ratio: opts["ratio"].as_bool(),
+                            limit: None,
                         },
                         || fs::read(s(&v["image"])),
                     )?
