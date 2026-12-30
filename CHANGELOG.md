@@ -6,16 +6,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
-### Changed
-
-- Restart each imported HTML list and preserve numbering across adjacent ODT items.
-- Count distinct pictures once and allow larger documents through configurable limits.
-- Keep paragraph styles and comment ranges across pictures and page breaks.
-- Use stored text for nested fields and fields spanning paragraphs.
-- Apply document limits to repeated parts and reuse numbering definitions.
-- Keep text around inline items and stored results of imported fields.
-- Replace template names in one pass and save local files with mode `0600`.
+## [0.1.0] - 2026-12-30
 
 ### Added
 
-- The package scaffold, document specification and PHP conformance corpus.
+- Fill DOCX templates with text, pictures, tables and charts. Repeat rows or blocks for each record.
+- Build documents with sections, styles, lists, headers, footers, links and notes.
+- Read and write DOCX, ODT, RTF and HTML. Extract the main text of Word 97–2003 DOC files.
+- Return downloads from Laravel handlers and save documents to a configured disk.
+- Set limits for uploads, expanded files, document content and pictures.

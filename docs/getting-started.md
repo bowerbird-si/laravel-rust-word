@@ -1,8 +1,12 @@
 # Fill a Word template
 
+Install the package and replace an order number in a DOCX template. You can use the document API on its own or return a download from Laravel.
+
+Use Rust 1.99 or later. The optional Laravel integration targets framework 0.7. Add the dependency to `Cargo.toml`.
+
 ```toml
 [dependencies]
-laravel-rust-word = { git = "https://github.com/bowerbird-si/laravel-rust-word" }
+laravel-rust-word = "0.1"
 ```
 
 Fill a template in memory. An existing DOCX file can supply the bytes instead.
@@ -39,26 +43,9 @@ Choose the filename in your application. Treat templates as trusted files. Editi
 
 Set `WORD_FORMAT` to `Word2007`, `ODText`, `RTF` or `HTML`. The default is `Word2007`. Supply a filename stem using letters, digits, hyphens and underscores. The download method adds the extension.
 
-Enable the `laravel` feature. Read configuration with `WordConfig::from_env(env)`. In a handler, return `cfg.download(&doc, "order")?`. To save a copy on an application disk, use `cfg.store(&disk, "orders/order.docx", &doc).await?`.
+Enable the `laravel` feature with `cargo add laravel-rust-word@0.1.0 --features laravel`. Read configuration with `WordConfig::from_env(env)`. In a handler, return `cfg.download(&doc, "order")?`. To save a copy on an application disk, use `cfg.store(&disk, "orders/order.docx", &doc).await?`.
 
-## Repeat a block from a file
-
-Put `${items}` and `${/items}` in separate paragraphs. Between them, put `${qty} × ${item}`. Each set of values produces one copy of the interior. Placeholders outside the block stay untouched.
-
-```rust
-use laravel_rust_word::Template;
-
-fn fill_order() -> std::io::Result<()> {
-    let mut order = Template::open_file("order-template.docx")?;
-    order.fill_block("items", &[
-        &[("item", "Pen"), ("qty", "2")],
-        &[("item", "Book"), ("qty", "1")],
-    ])?;
-    order.save_as("order.docx")
-}
-```
-
-The package writes a private temporary file in the destination directory and renames it into place after serialization. Choose both paths in your application.
+See [Repeat a block from a file](cookbook.md#repeat-a-block-from-a-file) for an order with multiple lines.
 
 ## Images and repeated values
 
@@ -101,4 +88,7 @@ Field arguments `name`, `format` and `macro_name` are raw instruction text. Set 
 
 ## Next
 
-See [Migrating from PHP](migrating-from-php.md) for the behavioural contract.
+- Try the [recipes for repeating blocks, saving downloads and converting uploads](cookbook.md).
+- Check [document limits](security.md) before accepting uploads.
+- [Troubleshoot missing values and conversion errors](troubleshooting.md).
+- Compare the APIs in [Migrating from PHP](migrating-from-php.md).

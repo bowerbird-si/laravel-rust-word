@@ -1,6 +1,8 @@
 # Working with documents
 
-Use this development version with trusted templates and synthetic test files. The writers escape literal text. Editing a DOCX preserves unrelated parts, including embedded files, external references and potentially active content. A macro replacement is not a sanitization step.
+Use trusted templates. Editing a DOCX preserves unrelated parts, including embedded files, external references and potentially active content.
+
+The writers escape literal text. Replacing placeholders does not sanitize the rest of the document.
 
 Pass image bytes through the application. Do not turn a path or URL taken from a document into a filesystem read or a request. The image supplier is called only when a matching name is present.
 

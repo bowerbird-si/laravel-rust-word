@@ -1,0 +1,43 @@
+tagline = "Build Word documents and fill DOCX templates in Laravel for Rust."
+lead = "Turn an order template into a download, save a copy to a disk or convert an uploaded document. Read and write DOCX, ODT, RTF and HTML. Import text from Word 97–2003 files."
+install = "cargo add laravel-rust-word@0.1.0"
+
+[[feature]]
+title = "Fill an existing template"
+text = "Replace placeholders in the body, headers and footers. Repeat a row or a whole block for each item."
+
+[[feature]]
+title = "Create a document"
+text = "Combine formatted paragraphs, lists, tables, pictures and charts in a new document."
+
+[[feature]]
+title = "Convert an upload"
+text = "Read a DOCX file into a document and choose a new output format. Set limits for file size, content and pictures."
+
+[[feature]]
+title = "Deliver a file"
+text = "Build a Laravel download response or write the document to a configured disk."
+
+[[example]]
+title = "Fill an order number"
+text = "Replace every occurrence of ${number} in a trusted DOCX template and save a new file."
+lang = "rust"
+code = """
+use laravel_rust_word::Template;
+
+let mut template = Template::open_file("order-template.docx")?;
+template.set_value("number", "A-42", -1)?;
+template.save_as("order.docx")?;
+"""
+
+[[example]]
+title = "Convert DOCX to ODT"
+text = "Read a DOCX upload and write the converted document to an output stream."
+lang = "rust"
+code = """
+use laravel_rust_word::{Format, Writer};
+
+let doc = Format::Word2007.read(upload)?;
+let writer = Writer { format: Format::ODText, ..Writer::default() };
+writer.write(&doc, output)?;
+"""

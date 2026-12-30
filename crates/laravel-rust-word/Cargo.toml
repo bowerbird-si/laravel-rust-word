@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-word"
-description = "Independent Rust implementation of the behaviour of phpoffice/phpword: document creation, templates and conversion. Community package, not affiliated with Laravel."
+description = "Independent Rust implementation of the behaviour of phpoffice/phpword. Create documents, fill DOCX templates, read and convert DOCX, ODT, RTF and HTML, and import Word 97 files. Community package, not affiliated with Laravel."
 documentation = "https://docs.rs/laravel-rust-word"
 readme = "README.md"
 keywords = ["laravel", "word", "phpword", "phpoffice"]
