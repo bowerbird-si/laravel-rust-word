@@ -80,7 +80,22 @@ impl Document {
     /// Import the main story from a Word 97 compound document, e.g. `Document::from_doc(bytes)?`.
     pub fn from_doc(data: &[u8]) -> io::Result<Self> {
         if data.len() > 32 << 20 {
-            return Err(invalid("DOC input limit"));
+            return Err(crate::limits::limit("input bytes", 32 << 20));
+        }
+        // Bound sector counts in the MS-CFB header before opening any stream.
+        let sector_size = match (short(data, 26)?, short(data, 30)?) {
+            (3, 9) => 512,
+            (4, 12) => 4096,
+            _ => return Err(invalid("invalid sector size")),
+        };
+        if short(data, 28)? != 0xfffe || short(data, 32)? != 6 || !data.len().is_multiple_of(sector_size) {
+            return Err(invalid("invalid compound header"));
+        }
+        let sectors = data.len() / sector_size - 1;
+        for offset in [40, 44, 64, 72] {
+            if long(data, offset)? > sectors {
+                return Err(invalid("invalid sector count"));
+            }
         }
         let mut file = cfb::CompoundFile::open(Cursor::new(data))?;
         let mut stream = |name: &str| -> io::Result<Vec<u8>> {
