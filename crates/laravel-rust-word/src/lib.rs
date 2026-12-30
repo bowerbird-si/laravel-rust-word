@@ -1,4 +1,5 @@
-//! Independent Rust implementation of the behaviour of phpoffice/phpword: document creation, templates and conversion.
+//! Create Word documents, fill DOCX templates, and read and convert DOCX, ODT, RTF, HTML and Word 97 files.
+//! An independent implementation of the behaviour of phpoffice/phpword.
 //!
 //! Upstream: <https://github.com/PHPOffice/PHPWord>
 //!

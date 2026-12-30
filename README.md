@@ -66,7 +66,6 @@ The [migration guide](docs/migrating-from-php.md) maps PHPWord calls to this API
 - A batch of template values runs once. A placeholder inside a replacement stays literal.
 - Each imported HTML list starts its own counter, even when two lists share a style.
 - Unsupported fields become their stored text on conversion. Template edits keep the original field markup.
-
 - PDF rendering stays with an external renderer because PHP delegates it too.
 - RTF uses signed UTF-16 units so supplementary characters can round trip.
 - Word pages use integer twips. Page references use actual bookmark names.
