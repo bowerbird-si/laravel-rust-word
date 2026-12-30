@@ -513,7 +513,7 @@ impl Template {
     pub fn clone_row(&mut self, name: &str, count: usize) -> io::Result<()> {
         self.rows(name, count, false)
     }
-    /// Delete a row group and remove an empty table, e.g. `t.delete_row("x")?`.
+    /// Delete a row and implicit continuations, retaining the grid for a row with properties, e.g. `t.delete_row("x")?`.
     pub fn delete_row(&mut self, name: &str) -> io::Result<()> {
         self.rows(name, 0, true)
     }
@@ -540,6 +540,7 @@ impl Template {
                 .any(|m| {
                     m.has_tag_name((WORDNS, "vMerge"))
                         && (m.attribute((WORDNS, "val")) == Some("restart")) == restart
+                        && (restart || !remove || m.attribute((WORDNS, "val")).is_none())
                 })
         };
         let restart = merge(row, true);
@@ -557,7 +558,7 @@ impl Template {
             }
             others = true
         }
-        if remove && !others {
+        if remove && !others && !row.children().any(|n| n.has_tag_name((WORDNS, "trPr"))) {
             let full = table.range();
             return self.repeat(full, 0..0, 0, false);
         }
