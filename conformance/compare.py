@@ -171,6 +171,8 @@ def reader(sections, kind):
 def normalize(recipe, meta, file):
     if "error" in meta or "unsupported" in meta:
         return meta
+    if "helper" in meta:
+        return meta["helper"]
     if "extract" in meta:
         return meta["extract"]
     if "read" in meta:
@@ -360,7 +362,7 @@ def prepare(c, file):
         rec["editing"]=c["protection"].get("editing")
         if set(c["protection"])-{"editing"}:
             unsupported.add("protection.verifier")
-    unsupported.update(set(c) - {"settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    unsupported.update(set(c) - {"helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 

@@ -309,6 +309,28 @@ fn counts(t: &Template) -> io::Result<V> {
     ))
 }
 fn observe(v: &V) -> io::Result<V> {
+    if v["helper"].is_array() {
+        let h = &v["helper"];
+        let args = &h[2];
+        let val = &args[0];
+        let text = s(val);
+        let number = val.as_f64().unwrap_or_default();
+        use laravel_rust_word::{control_escapes, decimal, drawing, html_rgb, unicode_controls, utf8};
+        let result = match s(&h[1]) {
+            "htmlToRGB" => json!(html_rgb(text)),
+            "numberFormat" => json!(decimal(number, args[1].as_u64().unwrap_or_default() as u8)),
+            "controlCharacterPHP2OOXML" => json!(control_escapes(text, false)),
+            "controlCharacterOOXML2PHP" => json!(control_escapes(text, true)),
+            "chr" => json!(char::from_u32(number as u32)),
+            "toUnicode" => json!(unicode_controls(text)),
+            "utf8ToUnicode" => json!(text.chars().map(u32::from).collect::<Vec<_>>()),
+            "isUTF8" => json!(std::str::from_utf8(text.as_bytes()).is_ok()),
+            "toUTF8" => json!(utf8(text.as_bytes())),
+            "removeUnderscorePrefix" => json!(text.strip_prefix('_').unwrap_or(text)),
+            method => json!(drawing(method, number).map(|n| (n * 1e6).round() / 1e6)),
+        };
+        return Ok(json!({"helper":result}));
+    }
     let mut d = Document::default();
     let config = &v["config"];
     let set = &mut d.settings;
