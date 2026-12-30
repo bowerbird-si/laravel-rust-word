@@ -173,43 +173,7 @@ pub(crate) fn paragraphs(
             id += 1;
             chart.inline(x, id);
         }
-        for r in &p.runs {
-            if r.line_break {
-                x.push_str("<w:r><w:br/></w:r>");
-                continue;
-            }
-            if x.len() > MAX {
-                return Err(invalid("output exceeds 128 MiB"));
-            }
-            let rev = r
-                .revision
-                .as_ref()
-                .map(|edit| edit.begin(x, &mut story.mark_id))
-                .transpose()?;
-            if let Some(link) = &r.link {
-                story.hyperlink(x, link)?;
-            }
-            x.push_str("<w:r>");
-            if r.link.is_none() || r.font != Font::default() {
-                if story.rtl {
-                    let mut f = r.font.clone();
-                    f.rtl = true;
-                    font(x, &f)?;
-                } else {
-                    font(x, &r.font)?;
-                }
-            }
-            let tag = if rev == Some("del") { "delText" } else { "t" };
-            x.push_str(&format!(r#"<w:{tag} xml:space="preserve">"#));
-            literal(x, &r.text)?;
-            x.push_str(&format!("</w:{tag}></w:r>"));
-            if r.link.is_some() {
-                x.push_str("</w:hyperlink>");
-            }
-            if let Some(tag) = rev {
-                x.push_str(&format!("</w:{tag}>"));
-            }
-        }
+        story.runs(x, &p.runs)?;
         x.push_str("</w:p>")
     }
     Ok(())
@@ -281,6 +245,7 @@ impl Document {
             .iter()
             .filter_map(|s| s.heading.map(|h| (h, s.name.clone())))
             .collect();
+        story.annotations = Some(Box::default());
         story.lists.defs.clone_from(&self.numbering);
         for (i, s) in self.sections.iter().enumerate() {
             paragraphs(&mut body, &s.paragraphs, charts, 0, &mut story)?;
@@ -352,6 +317,9 @@ impl Document {
                 ));
                 body.push_str(&format!(r#"<w:{kind}Reference w:type="{variant}" r:id="{id}"/>"#));
             }
+            if let Some(n) = &s.note_numbering {
+                n.write(&mut body)?;
+            }
             let p = &s.page;
             if p.width == 0 || p.height == 0 || p.columns == 0 {
                 return Err(invalid("invalid page layout"));
@@ -399,6 +367,9 @@ impl Document {
                 r#"<Override PartName="/word/numbering.xml" ContentType="{CONTENTTYPE}numbering+xml"/>"#
             ));
         }
+        if let Some(a) = story.annotations {
+            a.write(&mut parts, &mut rels, &mut types);
+        }
         story.media.finish(&mut parts, &mut types, total)?;
         parts.insert("[Content_Types].xml".into(), (types + "</Types>").into_bytes());
         parts.insert(
@@ -407,4 +378,43 @@ impl Document {
         );
         pack(&parts)
     }
+}
+
+pub(crate) fn run(x: &mut String, r: &crate::Run, story: &mut crate::link::Story) -> io::Result<()> {
+    if r.line_break {
+        x.push_str("<w:r><w:br/></w:r>");
+        return Ok(());
+    }
+    if x.len() > MAX {
+        return Err(invalid("output exceeds 128 MiB"));
+    }
+    let rev = r
+        .revision
+        .as_ref()
+        .map(|edit| edit.begin(x, &mut story.mark_id))
+        .transpose()?;
+    if let Some(link) = &r.link {
+        story.hyperlink(x, link)?;
+    }
+    x.push_str("<w:r>");
+    if r.link.is_none() || r.font != Font::default() {
+        if story.rtl {
+            let mut f = r.font.clone();
+            f.rtl = true;
+            font(x, &f)?;
+        } else {
+            font(x, &r.font)?;
+        }
+    }
+    let tag = if rev == Some("del") { "delText" } else { "t" };
+    x.push_str(&format!(r#"<w:{tag} xml:space="preserve">"#));
+    literal(x, &r.text)?;
+    x.push_str(&format!("</w:{tag}></w:r>"));
+    if r.link.is_some() {
+        x.push_str("</w:hyperlink>");
+    }
+    if let Some(tag) = rev {
+        x.push_str(&format!("</w:{tag}>"));
+    }
+    Ok(())
 }

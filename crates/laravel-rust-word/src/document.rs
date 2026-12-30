@@ -95,6 +95,8 @@ impl Default for Page {
 /// Section returned by `doc.section()`.
 #[derive(Default, Debug, Clone)]
 pub struct Section {
+    /// Section-local note settings.
+    pub note_numbering: Option<crate::NoteNumbering>,
     /// First-page header.
     pub first_header: Vec<Paragraph>,
     /// Even-page header.
@@ -168,6 +170,8 @@ impl Paragraph {
     /// Append inline text as in addText, e.g. `p.push("Hi", Font::default())`.
     pub fn push(&mut self, text: &str, font: Font) -> &mut Self {
         self.runs.push(Run {
+            note: None,
+            comment: None,
             revision: None,
             link: None,
             line_break: false,
@@ -180,6 +184,10 @@ impl Paragraph {
 /// Text with character formatting. See `Paragraph::push`.
 #[derive(Debug, Clone)]
 pub struct Run {
+    /// Reference to a separate note story.
+    pub note: Option<Box<crate::Note>>,
+    /// Range beginning at this run.
+    pub comment: Option<Box<crate::Comment>>,
     /// Tracked insertion or deletion.
     pub revision: Option<crate::Revision>,
     /// Hyperlink destination, when present.

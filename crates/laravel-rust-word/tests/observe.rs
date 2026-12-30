@@ -279,6 +279,32 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
             }
             continue;
         }
+        if let Some(key) = f["annotation"].as_str() {
+            let mut runs = Vec::new();
+            for inner in a(&f["content"]) {
+                runs.extend(paragraph(inner)?.runs);
+            }
+            if key == "CommentRange" {
+                let i = f["index"].as_u64().unwrap_or_default() as usize;
+                p.runs[i].comment = Some(Box::new(laravel_rust_word::Comment {
+                    author: "Editor".into(),
+                    initials: "E".into(),
+                    span: f["span"].as_u64().unwrap_or(1) as usize,
+                    runs,
+                    ..Default::default()
+                }));
+            } else {
+                p.push("", Font::default());
+                if let Some(r) = p.runs.last_mut() {
+                    r.note = Some(Box::new(laravel_rust_word::Note {
+                        endnote: key == "Endnote",
+                        runs,
+                        style: None,
+                    }));
+                }
+            }
+            continue;
+        }
         if let Some(op) = f["change"].as_str() {
             p.push(s(&item[0]), Font::default());
             if let Some(run) = p.runs.last_mut() {
@@ -549,6 +575,15 @@ fn observe(v: &V) -> io::Result<V> {
     }
     for sec in a(&v["sections"]) {
         let p = d.section();
+        let n = &v["note"];
+        if n.is_object() {
+            p.note_numbering = Some(laravel_rust_word::NoteNumbering {
+                position: s(&n["pos"]).into(),
+                format: n["numFmt"].as_str().map(String::from),
+                start: n["numStart"].as_u64().map(|x| x as u16),
+                restart: n["numRestart"].as_str().map(String::from),
+            });
+        }
         if let Some(variant) = v["storyVariant"].as_str() {
             p.set_story(false, variant, vec![])?;
         }

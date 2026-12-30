@@ -16,6 +16,8 @@ impl Paragraph {
     /// Add a hyperlink, preserving the supplied display text.
     pub fn link(&mut self, target: &str, display: &str, internal: bool) -> &mut Self {
         self.runs.push(Run {
+            note: None,
+            comment: None,
             revision: None,
             text: display.into(),
             font: Font::default(),
@@ -48,6 +50,7 @@ impl Link {
 }
 #[derive(Default)]
 pub(crate) struct Story {
+    pub annotations: Option<Box<crate::notes::Annotations>>,
     pub mark_id: usize,
     pub titles: std::collections::BTreeMap<u8, String>,
     pub rtl: bool,
