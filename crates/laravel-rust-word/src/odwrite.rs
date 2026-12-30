@@ -138,7 +138,7 @@ impl<'a> Odf<'a> {
                 x.push_str(r#"<text:a xlink:type="simple" xlink:href=""#);
                 literal(x, &link.destination()?)?;
                 x.push_str("\">");
-                literal(x, &r.text)?;
+                od_text(x, &r.text)?;
                 x.push_str("</text:a>");
                 continue;
             }

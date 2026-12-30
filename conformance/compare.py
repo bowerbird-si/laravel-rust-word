@@ -196,6 +196,10 @@ def read_elements(blocks,kind):
         children=inline(p["runs"])
         text="".join(c["Text"] for c in children if c["kind"]=="Text")
         if kind=="ODText":
+            if p["heading"] is not None:
+                text="".join(run[0] for run in p["runs"])
+            if children and children[0]["kind"]=="Link" and all(c["kind"] in ("Link","TextBreak") and c.get("Source",children[0]["Source"])==children[0]["Source"] for c in children):
+                children=[{**children[0],"Text":"".join(run[0] for run in p["runs"])}]
             if p["math"]:
                 result.append({"kind":"Formula"})
                 continue

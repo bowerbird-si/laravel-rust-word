@@ -277,7 +277,14 @@ impl Import<'_, '_> {
         }
         self.nodes -= 1;
         if let Node::Text(text) = n.value() {
-            if (at.is_none() || self.options.trim_blank_nodes) && text.text.trim().is_empty() {
+            if (at.is_none()
+                && !n
+                    .parent()
+                    .and_then(ElementRef::wrap)
+                    .is_some_and(|p| p.value().name() == "h0")
+                || self.options.trim_blank_nodes)
+                && text.text.trim().is_empty()
+            {
                 return Ok(());
             }
             self.charge(text.text.len() + f.lang.len() + f.name.as_ref().map_or(0, String::len))?;

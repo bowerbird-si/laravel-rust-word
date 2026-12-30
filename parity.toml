@@ -939,3 +939,10 @@ upstream = "OpenDocument odt-read-note"
 status = "diverged"
 reason = "Reads more than PHP. Keep the note body at its reference."
 core = false
+
+[[ability]]
+id = "odt-link-spacing"
+upstream = "OpenDocument link text"
+status = "diverged"
+reason = "Writes more than PHP. Preserve the whitespace of link labels using OpenDocument elements."
+core = false

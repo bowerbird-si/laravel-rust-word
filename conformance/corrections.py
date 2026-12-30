@@ -539,7 +539,7 @@ def od_writer(case,expected):
                 node=["text:list",{"text:style-name":"List"+str((a[3] or {}).get("listType","") if len(a)>3 else "")},["text:list-item",[],node]]
             return node
         if k=="Link":
-            return ["text:p",[],["text:a",{"xlink:href":a[0],"xlink:type":"simple"},*([a[1]] if a[1] else [])]]
+            return ["text:p",[],["text:a",{"xlink:href":a[0],"xlink:type":"simple"},*parts(a[1])]]
         if k=="Field":
             name={"PAGE":"page-number","NUMPAGES":"page-count","FILENAME":"file-name","DATE":"date"}[a[0]]
             attrs=[] if name=="page-count" else {"text:fixed":"false"}
@@ -577,6 +577,11 @@ def od_writer(case,expected):
             if index>=len(parent):
                 return
             node=parent[index]
+            if kind=="Link" and node[0]=="text:p" and len(node)==3 and node[2][0]=="text:a":
+                label=args[1]
+                if node[2][2:]==([label] if label.strip() else []) and node[2][2:]!=parts(label):
+                    node[2][2:]=parts(label)
+                    rules.add("odt-link-spacing")
             if kind=="Field" and node[0]=="text:span":
                 parent[index]=["text:p",[],node]
                 rules.add("odt-field-parent")
