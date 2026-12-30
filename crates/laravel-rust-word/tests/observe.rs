@@ -181,7 +181,19 @@ fn observe(v: &V) -> io::Result<V> {
                     )?
                 }
                 "cloneBlock" => {
-                    if op[3] != false {
+                    if op[3] != false && op[4] != true && op[5].is_array() {
+                        let rows: Vec<Vec<_>> = a(&op[5])
+                            .iter()
+                            .map(|m| {
+                                m.as_object()
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|(k, v)| (k.as_str(), s(v)))
+                                    .collect()
+                            })
+                            .collect();
+                        t.fill_block(key, &rows.iter().map(Vec::as_slice).collect::<Vec<_>>())?
+                    } else if op[3] != false {
                         t.clone_block(key, op[2].as_u64().unwrap_or(1) as usize, op[4] == true)?
                     }
                 }

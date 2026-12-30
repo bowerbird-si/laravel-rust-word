@@ -110,3 +110,19 @@ fn sequential() -> std::io::Result<()> {
     assert_eq!(doc.sections[0].paragraphs[0].runs[0].text, "done done");
     Ok(())
 }
+
+#[test]
+fn scoped_block_values() -> Result<(), Box<dyn std::error::Error>> {
+    let mut d = Document::default();
+    let s = d.section();
+    for x in ["${x}", "${group}", "${x} ${y}", "${/group}"] {
+        s.text(x);
+    }
+    let mut t = Template::open(&d.docx()?)?;
+    assert!(t.block_xml("group")?.ok_or("block")?.contains("${x}"));
+    assert!(t.replace_block_xml("group", "<w:p>").is_err());
+    t.fill_block("group", &[&[("x", "A&B")], &[("x", "B"), ("y", "C")]])?;
+    assert_eq!(t.variables()?, vec![("x".into(), 1), ("y".into(), 1)]);
+    assert!(t.block_xml("group")?.is_none());
+    Ok(())
+}

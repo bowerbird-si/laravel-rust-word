@@ -393,6 +393,12 @@ impl Template {
     }
     /// Repeat a paragraph block, e.g. `t.clone_block("group",2,true)?`.
     pub fn clone_block(&mut self, name: &str, count: usize, index: bool) -> io::Result<()> {
+        if let Some((outer, inner)) = self.block_ranges(name)? {
+            self.repeat(outer, inner, count, index)?;
+        }
+        Ok(())
+    }
+    fn block_ranges(&self, name: &str) -> io::Result<Option<(Range<usize>, Range<usize>)>> {
         let doc = parse(&self.parts[&self.stories[0]])?;
         let open = format!("{}{name}{}", self.left, self.right);
         let close = format!("{}/{name}{}", self.left, self.right);
@@ -410,13 +416,72 @@ impl Template {
                 }
                 let outer = f.range().start..p.range().end;
                 let inner = f.range().end..p.range().start;
-                return self.repeat(outer, inner, count, index);
+                return Ok(Some((outer, inner)));
             }
         }
         if first.is_some() {
             return Err(invalid("unclosed block"));
         }
+        Ok(None)
+    }
+
+    /// Return the original interior XML without removing the marker paragraphs.
+    pub fn block_xml(&self, name: &str) -> io::Result<Option<&str>> {
+        let Some((_, inner)) = self.block_ranges(name)? else {
+            return Ok(None);
+        };
+        std::str::from_utf8(&self.parts[&self.stories[0]][inner])
+            .map(Some)
+            .map_err(|_| invalid("invalid block"))
+    }
+    /// Replace a block and both markers with application-supplied trusted Word XML.
+    pub fn replace_block_xml(&mut self, name: &str, trusted_xml: &str) -> io::Result<()> {
+        if let Some((outer, _)) = self.block_ranges(name)? {
+            self.patch_main(outer, trusted_xml)?;
+        }
         Ok(())
+    }
+    /// Render one block per set of literal values. Unspecified names remain in each copy.
+    pub fn fill_block(&mut self, name: &str, rows: &[&[(&str, &str)]]) -> io::Result<()> {
+        let Some((outer, inner)) = self.block_ranges(name)? else {
+            return Ok(());
+        };
+        let data = &self.parts[&self.stories[0]];
+        if rows.len() > 1_000_000 || inner.len().saturating_mul(rows.len()) > ENTRY {
+            return Err(invalid("block expansion limit"));
+        }
+        let doc = parse(data)?;
+        let parent = doc
+            .descendants()
+            .find(|el| el.range().start == outer.start && el.has_tag_name((WORDNS, "p")))
+            .and_then(|el| el.parent())
+            .ok_or_else(|| invalid("block parent"))?;
+        let mut start = String::from("<block");
+        for ns in parent.namespaces() {
+            start.push_str(" xmlns");
+            if let Some(prefix) = ns.name() {
+                start.push(':');
+                start.push_str(prefix);
+            }
+            start.push_str("=\"");
+            literal(&mut start, ns.uri())?;
+            start.push('"');
+        }
+        start.push('>');
+        let end = "</block>";
+        let unit = format!("{start}{}{end}", &doc.input_text()[inner]);
+        if unit.len().saturating_mul(rows.len()) > 128 << 20 {
+            return Err(invalid("block work limit"));
+        }
+        let mut result = String::new();
+        for row in rows {
+            let values: HashMap<_, _> = row.iter().copied().collect();
+            let rendered = self.scan(unit.as_bytes(), false, |k| values.get(k).copied())?;
+            let copy = rendered.as_deref().unwrap_or(unit.as_bytes());
+            let xml = std::str::from_utf8(copy).map_err(|_| invalid("invalid block"))?;
+            append(&mut result, &xml[start.len()..xml.len() - end.len()])?;
+        }
+        self.patch_main(outer, &result)
     }
     /// Clone a row and its vertical continuations, e.g. `t.clone_row("x",3)?`.
     pub fn clone_row(&mut self, name: &str, count: usize) -> io::Result<()> {
