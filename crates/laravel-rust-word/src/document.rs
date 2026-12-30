@@ -74,6 +74,14 @@ impl Default for Page {
 /// Section returned by `doc.section()`.
 #[derive(Default, Debug, Clone)]
 pub struct Section {
+    /// First-page header.
+    pub first_header: Vec<Paragraph>,
+    /// Even-page header.
+    pub even_header: Vec<Paragraph>,
+    /// First-page footer.
+    pub first_footer: Vec<Paragraph>,
+    /// Even-page footer.
+    pub even_footer: Vec<Paragraph>,
     /// Section style.
     pub page: Page,
     /// Body paragraphs.
@@ -96,6 +104,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Braced field instructions from trusted application text.
+    pub preserve: String,
     /// A framed story.
     pub text_box: Option<Box<crate::TextBox>>,
     /// Numbered or bulleted list membership.

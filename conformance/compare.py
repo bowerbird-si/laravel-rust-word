@@ -239,7 +239,13 @@ def prepare(c, file):
         for n in nodes:
             kind, args, children = (n + [[], []])[:3]
             if kind in ("Header", "Footer"):
-                sec[kind.lower()] = story(children)
+                variant=args[0] if args else "default"
+                if variant not in ("first","even","default"):
+                    rec["storyVariant"]=variant
+                else:
+                    sec[kind.lower() if variant=="default" else variant+kind]=story(children)
+            elif kind == "PreserveText":
+                ps.append({"preserve":args[0]})
             elif kind in ("Image","Watermark") and args[0] in ("tile","bytes") and not inline:
                 frame = args[1] if len(args)>1 else {}
                 ps.append({"format": {"alignment":frame.get("alignment","")}, "picture":frame,

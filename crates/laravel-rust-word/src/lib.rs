@@ -31,6 +31,7 @@ pub use document::*;
 
 mod docx;
 mod metadata;
+mod preserve;
 pub use metadata::{Properties, Property};
 mod textbox;
 pub use textbox::TextBox;

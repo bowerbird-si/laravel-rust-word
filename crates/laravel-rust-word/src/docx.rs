@@ -108,6 +108,10 @@ pub(crate) fn paragraphs(
         if x.len() > MAX {
             return Err(invalid("document limit"));
         }
+        if !p.preserve.is_empty() {
+            crate::preserve::preserve(x, &p.preserve)?;
+            continue;
+        }
         if p.block(x, &mut story.bookmark)? {
             continue;
         }
@@ -237,6 +241,7 @@ impl Document {
         parts.insert("word/styles.xml".into(), styles.into_bytes());
         let mut body = DOCSTART.to_owned();
         let mut charts = 0;
+        let mut story_counts = [0usize; 2];
         let mut story = crate::link::Story::default();
         story.lists.defs.clone_from(&self.numbering);
         for (i, s) in self.sections.iter().enumerate() {
@@ -261,14 +266,23 @@ impl Document {
                 body.push_str("<w:p><w:pPr>")
             }
             body.push_str("<w:sectPr>");
-            for (kind, root, ps) in [("header", "hdr", &s.header), ("footer", "ftr", &s.footer)] {
+            for (kind, root, variant, ps) in [
+                ("header", "hdr", "first", &s.first_header),
+                ("header", "hdr", "even", &s.even_header),
+                ("header", "hdr", "default", &s.header),
+                ("footer", "ftr", "first", &s.first_footer),
+                ("footer", "ftr", "even", &s.even_footer),
+                ("footer", "ftr", "default", &s.footer),
+            ] {
                 if ps.is_empty() {
                     continue;
                 }
                 if parts.len() >= 4093 {
                     return Err(invalid("too many stories"));
                 }
-                let id = format!("{kind}{}", i + 1);
+                let count = &mut story_counts[usize::from(kind == "footer")];
+                *count += 1;
+                let id = format!("{kind}{count}");
                 let name = format!("{id}.xml");
                 let mut x = format!(r#"<w:{root} xmlns:w="{WORDNS}">"#);
                 if ps.iter().any(|p| p.chart.is_some()) {
@@ -297,7 +311,7 @@ impl Document {
                 types.push_str(&format!(
                     r#"<Override PartName="/word/{name}" ContentType="{CONTENTTYPE}{kind}+xml"/>"#
                 ));
-                body.push_str(&format!(r#"<w:{kind}Reference w:type="default" r:id="{id}"/>"#));
+                body.push_str(&format!(r#"<w:{kind}Reference w:type="{variant}" r:id="{id}"/>"#));
             }
             let p = &s.page;
             if p.width == 0 || p.height == 0 || p.columns == 0 {
@@ -322,6 +336,9 @@ impl Document {
             body.push_str(&format!(r#"<w:cols w:num="{}" w:space="{}"/>"#, p.columns, p.gap));
             if matches!(p.vertical.as_str(), "top" | "center" | "both" | "bottom") {
                 prop(&mut body, "vAlign", Some(&p.vertical))?;
+            }
+            if !s.first_header.is_empty() || !s.first_footer.is_empty() {
+                body.push_str("<w:titlePg/>");
             }
             body.push_str("</w:sectPr>");
             if !last {

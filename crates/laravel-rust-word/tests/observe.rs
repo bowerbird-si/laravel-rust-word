@@ -15,6 +15,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        preserve: s(&v["preserve"]).into(),
         text_box: if v["box"].is_object() {
             let f = &v["box"];
             let num = |key: &str| f[key].as_f64().unwrap_or_default();
@@ -360,6 +361,9 @@ fn observe(v: &V) -> io::Result<V> {
     }
     for sec in a(&v["sections"]) {
         let p = d.section();
+        if let Some(variant) = v["storyVariant"].as_str() {
+            p.set_story(false, variant, vec![])?;
+        }
         p.paragraphs = a(&sec["body"]).iter().map(paragraph).collect::<io::Result<_>>()?;
         p.header = a(&sec["header"])
             .iter()
@@ -369,6 +373,14 @@ fn observe(v: &V) -> io::Result<V> {
             .iter()
             .map(paragraph)
             .collect::<io::Result<_>>()?;
+        for (key, slot) in [
+            ("firstHeader", &mut p.first_header),
+            ("firstFooter", &mut p.first_footer),
+            ("evenHeader", &mut p.even_header),
+            ("evenFooter", &mut p.even_footer),
+        ] {
+            *slot = a(&sec[key]).iter().map(paragraph).collect::<io::Result<_>>()?;
+        }
         let page = &sec["page"];
         if let Some(name) = page["paperSize"].as_str() {
             p.page.paper(name)?;
@@ -555,7 +567,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid shading pattern"{"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid shading pattern"{"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

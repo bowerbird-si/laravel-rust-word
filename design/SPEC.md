@@ -128,7 +128,8 @@ breakType selects nextPage, continuous, nextColumn, evenPage or oddPage. No valu
 otherwise continue. Optional lineNumbering selects start and increment (both 1), distance from text
 and restart continuous, newPage or newSection. The public line start is one-based. Subtract one for the Word start attribute.
 
-Each header/footer is an independent ordered container with type default (also odd), even or first.
+Each header/footer is an independent ordered container with type default (odd pages), even or first.
+The literal type odd is rejected, as in headers-headerodd and headers-footerodd.
 Reject other types. Indices start at one in each collection. Add first to either side to request
 `w:titlePg`. Enable evenAndOddHeaders for distinct even-page content. Reference actual parts
 from section properties. Omitted references inherit per Word rules. Put each nonfinal `w:sectPr`

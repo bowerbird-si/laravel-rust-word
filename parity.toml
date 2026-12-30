@@ -575,3 +575,10 @@ upstream = "Word2007 table-margin-order"
 status = "diverged"
 reason = "PHP writes invalid XML here. CT_TblCellMar places bottom before right."
 core = false
+
+[[ability]]
+id = "section-title-page-order"
+upstream = "Word2007 first-page section setting"
+status = "diverged"
+reason = "PHP writes invalid XML here. Place titlePg after the page layout properties."
+core = false

@@ -32,6 +32,11 @@ def standard_tables(expected):
                 if children != node[2:]:
                     node[2:] = children
                     applied.add(rule)
+        if node[0] == "w:sectPr" and ["w:titlePg", []] in node[2:]:
+            title = node.index(["w:titlePg", []],2)
+            if any(c[0]=="w:pgSz" for c in node[title+1:]) and all(c[0] in ("w:type","w:pgSz","w:pgMar","w:cols","w:vAlign") for c in node[title+1:]):
+                node.append(node.pop(title))
+                applied.add("section-title-page-order")
         if node[0] == "w:tblGrid":
             for col in node[2:]:
                 if col[:1] == ["w:gridCol"] and isinstance(col[1], dict) and col[1].get("w:type") == "dxa":
