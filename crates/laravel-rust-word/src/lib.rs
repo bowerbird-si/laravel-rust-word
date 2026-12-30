@@ -31,3 +31,5 @@ pub use document::*;
 
 mod docx;
 mod parts;
+mod template;
+pub use template::Template;

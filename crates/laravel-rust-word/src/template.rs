@@ -1,0 +1,475 @@
+use crate::{
+    docx::{MAX, Parts, invalid, literal, pack},
+    parts::*,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    io::{self, Cursor, Read},
+    ops::Range,
+};
+const ENTRY: usize = 32 << 20;
+pub(crate) fn unpack(data: &[u8]) -> io::Result<Parts> {
+    if data.len() > ENTRY {
+        return Err(invalid("input exceeds 32 MiB"));
+    }
+    let mut zip = zip::ZipArchive::new(Cursor::new(data))?;
+    if zip.len() > 4096 {
+        return Err(invalid("archive exceeds 4096 entries"));
+    }
+    let mut parts = Parts::new();
+    let mut seen = HashSet::new();
+    let mut left = MAX;
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i)?;
+        let name = f.name().strip_suffix('/').unwrap_or(f.name()).to_owned();
+        if name.contains(['\\', ':', '\0', '%'])
+            || name.split('/').any(|s| matches!(s, "" | "." | ".."))
+            || !seen.insert(name.to_lowercase())
+            || f.encrypted()
+            || f.unix_mode()
+                .is_some_and(|m| !matches!(m & 0o170000, 0 | 0o100000 | 0o040000))
+        {
+            return Err(invalid("invalid ZIP entry"));
+        }
+        if f.is_dir() {
+            continue;
+        }
+        if f.size() > ENTRY.min(left) as u64 {
+            return Err(invalid("expanded archive limit"));
+        }
+        let size = f.size() as usize;
+        let mut buf = Vec::new();
+        f.by_ref().take(size as u64 + 1).read_to_end(&mut buf)?;
+        if buf.len() != size {
+            return Err(invalid("ZIP size mismatch"));
+        }
+        left -= size;
+        parts.insert(name, buf);
+    }
+    Ok(parts)
+}
+pub(crate) fn parse(b: &[u8]) -> io::Result<roxmltree::Document<'_>> {
+    let s = std::str::from_utf8(b).map_err(|_| invalid("expected UTF-8 XML"))?;
+    let doc = roxmltree::Document::parse_with_options(
+        s,
+        roxmltree::ParsingOptions {
+            nodes_limit: 1_000_000,
+            ..Default::default()
+        },
+    )
+    .map_err(|_| invalid("invalid XML"))?;
+    for n in doc.descendants() {
+        if n.attributes().len() > 256 || n.ancestors().nth(129).is_some() {
+            return Err(invalid("XML limit"));
+        }
+    }
+    Ok(doc)
+}
+/// TemplateProcessor working copy. Preserved parts may include active content.
+pub struct Template {
+    pub(crate) parts: Parts,
+    pub(crate) stories: Vec<String>,
+    left: String,
+    right: String,
+}
+struct Span<'a> {
+    range: Range<usize>,
+    text: &'a str,
+    group: usize,
+    prefix: &'a str,
+}
+fn append(out: &mut String, s: &str) -> io::Result<()> {
+    if s.len() > ENTRY.saturating_sub(out.len()) {
+        return Err(invalid("story exceeds 32 MiB"));
+    }
+    out.push_str(s);
+    Ok(())
+}
+impl Template {
+    /// Load an in-memory Word2007 document, e.g. `Template::open(&bytes)?`.
+    pub fn open(data: &[u8]) -> io::Result<Self> {
+        let parts = unpack(data)?;
+        let types = parse(
+            parts
+                .get("[Content_Types].xml")
+                .ok_or_else(|| invalid("missing content types"))?,
+        )?;
+        let mut main = None;
+        let mut headers = Vec::new();
+        let mut footers = Vec::new();
+        let mut seen = HashSet::new();
+        for n in types.descendants().filter(|n| {
+            n.has_tag_name((
+                "http://schemas.openxmlformats.org/package/2006/content-types",
+                "Override",
+            ))
+        }) {
+            let name = n
+                .attribute("PartName")
+                .unwrap_or_default()
+                .trim_start_matches('/');
+            if !seen.insert(name) {
+                return Err(invalid("duplicate override"));
+            }
+            match n
+                .attribute("ContentType")
+                .and_then(|s| s.strip_prefix(CONTENTTYPE))
+            {
+                Some("document.main+xml") => {
+                    if main.replace(name.to_owned()).is_some() {
+                        return Err(invalid("ambiguous document"));
+                    }
+                }
+                Some("header+xml") => headers.push(name.to_owned()),
+                Some("footer+xml") => footers.push(name.to_owned()),
+                _ => {}
+            }
+        }
+        let mut stories = vec![main.ok_or_else(|| invalid("missing document"))?];
+        headers.sort();
+        footers.sort();
+        stories.extend(headers);
+        stories.extend(footers);
+        for n in &stories {
+            parse(parts.get(n).ok_or_else(|| invalid("missing story"))?)?;
+        }
+        Ok(Self {
+            parts,
+            stories,
+            left: "${".into(),
+            right: "}".into(),
+        })
+    }
+    /// Change delimiters, e.g. `t.delimiters("[[", "]]")?`.
+    pub fn delimiters(&mut self, left: &str, right: &str) -> io::Result<()> {
+        if left.is_empty() || right.is_empty() {
+            return Err(invalid("empty delimiters"));
+        }
+        self.left = left.into();
+        self.right = right.into();
+        Ok(())
+    }
+    fn scan<'v>(
+        &self,
+        data: &[u8],
+        mut visit: impl FnMut(&str) -> Option<&'v str>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let doc = parse(data)?;
+        let xml = doc.input_text();
+        let mut group = 0;
+        let mut spans = Vec::new();
+        let split = self.left == "${" && self.right == "}";
+        if self.left.contains(['<', '>']) || self.right.contains(['<', '>']) {
+            return Ok(None);
+        }
+        for n in doc.descendants() {
+            if n.tag_name().namespace() != Some(WORDNS) {
+                continue;
+            }
+            match n.tag_name().name() {
+                "p" | "br" | "tab" | "cr" => group += 1,
+                "t" => {
+                    if n.children().any(|c| c.is_element()) {
+                        return Err(invalid("nested text element"));
+                    }
+                    if !split {
+                        group += 1
+                    }
+                    if let Some(text) = n.text() {
+                        let raw = &xml[n.range()];
+                        let start = raw.find('>').ok_or_else(|| invalid("text start"))?;
+                        let end = raw.rfind('<').ok_or_else(|| invalid("text end"))?;
+                        let tag = raw[1..start].split_whitespace().next().unwrap_or_default();
+                        let prefix = tag.strip_suffix('t').unwrap_or_default();
+                        let range = n.range().start + start + 1..n.range().start + end;
+                        if range.start > range.end {
+                            return Err(invalid("text range"));
+                        }
+                        spans.push(Span {
+                            range,
+                            text,
+                            group,
+                            prefix,
+                        })
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut output = String::new();
+        let mut source = 0;
+        for nodes in spans.chunk_by(|a, b| a.group == b.group) {
+            let text: String = nodes.iter().map(|n| n.text).collect();
+            let (mut at, mut k, mut base, mut cursor) = (0, 0, 0, 0);
+            let mut changed = false;
+            while let Some(offset) = text[at..].find(&self.left) {
+                let a = at + offset;
+                let inner = a + self.left.len();
+                let Some(size) = text[inner..].find(&self.right) else {
+                    break;
+                };
+                let b = inner + size;
+                at = b + self.right.len();
+                let name = &text[inner..b];
+                if name.contains(['\n', '\r']) {
+                    continue;
+                }
+                let Some(value) = visit(name) else { continue };
+                if value.len() > ENTRY {
+                    return Err(invalid("replacement too large"));
+                }
+                while base + nodes[k].text.len() <= a {
+                    if changed {
+                        literal(&mut output, &nodes[k].text[cursor..])?;
+                        changed = false
+                    }
+                    base += nodes[k].text.len();
+                    k += 1;
+                    cursor = 0
+                }
+                if !changed {
+                    append(&mut output, &xml[source..nodes[k].range.start])?;
+                    source = nodes[k].range.end;
+                    changed = true
+                }
+                literal(&mut output, &nodes[k].text[cursor..a - base])?;
+                let prefix = nodes[k].prefix;
+                for (i, line) in value
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .split('\n')
+                    .enumerate()
+                {
+                    if i > 0 {
+                        append(
+                            &mut output,
+                            &format!(r#"</{prefix}t><{prefix}br/><{prefix}t xml:space="preserve">"#),
+                        )?
+                    }
+                    literal(&mut output, line)?;
+                    if output.len() > ENTRY {
+                        return Err(invalid("story exceeds 32 MiB"));
+                    }
+                }
+                while base + nodes[k].text.len() < at {
+                    base += nodes[k].text.len();
+                    k += 1;
+                    append(&mut output, &xml[source..nodes[k].range.start])?;
+                    source = nodes[k].range.end;
+                }
+                cursor = at - base;
+            }
+            if changed {
+                literal(&mut output, &nodes[k].text[cursor..])?
+            }
+        }
+        if source == 0 {
+            return Ok(None);
+        }
+        append(&mut output, &xml[source..])?;
+        Ok(Some(output.into_bytes()))
+    }
+    /// Discover exact names in story order, e.g. `t.variables()?`.
+    pub fn variables(&self) -> io::Result<Vec<(String, usize)>> {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut index = HashMap::new();
+        for n in &self.stories {
+            self.scan(&self.parts[n], |name| {
+                let i = *index.entry(name.to_owned()).or_insert_with(|| {
+                    out.push((name.into(), 0));
+                    out.len() - 1
+                });
+                out[i].1 += 1;
+                None
+            })?;
+        }
+        Ok(out)
+    }
+    /// Set a literal value per story. Use `t.set_value("x", "value", -1)?` for all occurrences.
+    pub fn set_value(&mut self, name: &str, value: &str, limit: i64) -> io::Result<()> {
+        if limit < -1 {
+            return Err(invalid("invalid replacement limit"));
+        }
+        let key = name
+            .strip_prefix(&self.left)
+            .and_then(|s| s.strip_suffix(&self.right))
+            .unwrap_or(name);
+        let mut edits = Vec::new();
+        let mut total: usize = self.parts.values().map(Vec::len).sum();
+        for n in &self.stories {
+            let mut count = 0;
+            if let Some(bytes) = self.scan(&self.parts[n], |s| {
+                if s == key && (limit < 0 || count < limit) {
+                    count += 1;
+                    Some(value)
+                } else {
+                    None
+                }
+            })? {
+                total = total - self.parts[n].len() + bytes.len();
+                if total > MAX {
+                    return Err(invalid("archive exceeds 128 MiB"));
+                }
+                edits.push((n.clone(), bytes));
+            }
+        }
+        self.parts.extend(edits);
+        Ok(())
+    }
+    /// Finish a copy of the package, e.g. `let bytes=t.save()?;`.
+    pub fn save(&self) -> io::Result<Vec<u8>> {
+        pack(&self.parts)
+    }
+}
+impl Template {
+    fn repeat(
+        &mut self,
+        outer: Range<usize>,
+        inner: Range<usize>,
+        count: usize,
+        index: bool,
+    ) -> io::Result<()> {
+        let key = &self.stories[0];
+        let data = &self.parts[key];
+        let doc = parse(data)?;
+        let xml = doc.input_text();
+        let unit = &xml[inner.clone()];
+        let remaining = ENTRY - (data.len() - outer.len());
+        if count > 1_000_000 || unit.len().saturating_mul(count) > remaining {
+            return Err(invalid("clone expansion limit"));
+        }
+        let mut positions = Vec::new();
+        let mut nodes = 0usize;
+        for n in doc
+            .descendants()
+            .filter(|n| n.range().start >= inner.start && n.range().end <= inner.end)
+        {
+            nodes += 1;
+            if !index || !n.is_text() || !n.parent().is_some_and(|p| p.has_tag_name((WORDNS, "t"))) {
+                continue;
+            }
+            let raw = &xml[n.range()];
+            let mut at = 0;
+            while let Some(a) = raw[at..].find(&self.left) {
+                let begin = at + a + self.left.len();
+                let Some(size) = raw[begin..].find(&self.right) else {
+                    break;
+                };
+                let end = begin + size;
+                at = end + self.right.len();
+                let pos = begin + raw[begin..end].find(':').unwrap_or(size);
+                positions.push(n.range().start - inner.start + pos)
+            }
+        }
+        if nodes.saturating_mul(count) > 1_000_000 {
+            return Err(invalid("clone node limit"));
+        }
+        let mut result = String::new();
+        append(&mut result, &xml[..outer.start])?;
+        if !unit.is_empty() {
+            for i in 1..=count {
+                let mut start = 0;
+                let suffix = format!("#{i}");
+                for &pos in &positions {
+                    append(&mut result, &unit[start..pos])?;
+                    append(&mut result, &suffix)?;
+                    start = pos
+                }
+                append(&mut result, &unit[start..])?
+            }
+        }
+        append(&mut result, &xml[outer.end..])?;
+        parse(result.as_bytes())?;
+        self.parts.insert(key.clone(), result.into_bytes());
+        Ok(())
+    }
+    /// Repeat a paragraph block, e.g. `t.clone_block("group",2,true)?`.
+    pub fn clone_block(&mut self, name: &str, count: usize, index: bool) -> io::Result<()> {
+        let doc = parse(&self.parts[&self.stories[0]])?;
+        let open = format!("{}{name}{}", self.left, self.right);
+        let close = format!("{}/{name}{}", self.left, self.right);
+        let mut first: Option<roxmltree::Node<'_, '_>> = None;
+        for p in doc.descendants().filter(|p| p.has_tag_name((WORDNS, "p"))) {
+            let text = paragraph_text(p);
+            if text == open {
+                if first.replace(p).is_some() {
+                    return Err(invalid("nested block markers"));
+                }
+            } else if text == close {
+                let f = first.ok_or_else(|| invalid("missing block start"))?;
+                if f.parent() != p.parent() || f.range().end > p.range().start {
+                    return Err(invalid("invalid block markers"));
+                }
+                let outer = f.range().start..p.range().end;
+                let inner = f.range().end..p.range().start;
+                return self.repeat(outer, inner, count, index);
+            }
+        }
+        if first.is_some() {
+            return Err(invalid("unclosed block"));
+        }
+        Ok(())
+    }
+    /// Clone a row and its vertical continuations, e.g. `t.clone_row("x",3)?`.
+    pub fn clone_row(&mut self, name: &str, count: usize) -> io::Result<()> {
+        self.rows(name, count, false)
+    }
+    /// Delete a row group and remove an empty table, e.g. `t.delete_row("x")?`.
+    pub fn delete_row(&mut self, name: &str) -> io::Result<()> {
+        self.rows(name, 0, true)
+    }
+    fn rows(&mut self, name: &str, count: usize, remove: bool) -> io::Result<()> {
+        let doc = parse(&self.parts[&self.stories[0]])?;
+        let marker = format!("{}{name}{}", self.left, self.right);
+        let row = doc
+            .descendants()
+            .find(|p| p.has_tag_name((WORDNS, "p")) && paragraph_text(*p).contains(&marker))
+            .and_then(|p| p.ancestors().find(|r| r.has_tag_name((WORDNS, "tr"))))
+            .ok_or_else(|| invalid("no matching table row"))?;
+        let table = row
+            .parent()
+            .filter(|p| p.has_tag_name((WORDNS, "tbl")))
+            .ok_or_else(|| invalid("no enclosing table"))?;
+        let mut range = row.range();
+        let mut others = false;
+        let merge = |r: roxmltree::Node<'_, '_>, restart: bool| {
+            r.children()
+                .filter(|c| c.has_tag_name((WORDNS, "tc")))
+                .flat_map(|c| c.children())
+                .filter(|p| p.has_tag_name((WORDNS, "tcPr")))
+                .flat_map(|p| p.children())
+                .any(|m| {
+                    m.has_tag_name((WORDNS, "vMerge"))
+                        && (m.attribute((WORDNS, "val")) == Some("restart")) == restart
+                })
+        };
+        let restart = merge(row, true);
+        for r in table.children().filter(|n| n.has_tag_name((WORDNS, "tr"))) {
+            if r == row {
+                continue;
+            }
+            if r.range().start > range.start {
+                if restart && merge(r, false) {
+                    range.end = r.range().end;
+                    continue;
+                }
+                others = true;
+                break;
+            }
+            others = true
+        }
+        if remove && !others {
+            let full = table.range();
+            return self.repeat(full, 0..0, 0, false);
+        }
+        self.repeat(range.clone(), range, count, true)
+    }
+}
+fn paragraph_text(p: roxmltree::Node<'_, '_>) -> String {
+    p.descendants()
+        .filter(|c| {
+            c.has_tag_name((WORDNS, "t")) && c.ancestors().find(|a| a.has_tag_name((WORDNS, "p"))) == Some(p)
+        })
+        .filter_map(|c| c.text())
+        .collect()
+}
