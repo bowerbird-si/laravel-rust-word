@@ -117,6 +117,15 @@ def package(file, recipe):
                         sid = next((dict(c[1]).get("w:val") for c in style[2:] if c[0]=="w:name"),None)
                     return sid in recipe.get("styles", [])
                 tree[2:] = [n for n in tree[2:] if keep(n)]
+            if name == "word/numbering.xml" and not recipe.get("register"):
+                used = {el.get("{" + uri + "}val") for uri,prefix in NS.items() if prefix=="w"
+                        for el in ET.fromstring(z.read("word/document.xml")).iter("{"+uri+"}ilvl")}
+                for definition in tree[2:]:
+                    if definition[0] == "w:abstractNum":
+                        definition[2:] = [n for n in definition[2:] if n[0]!="w:lvl" or n[1]["w:ilvl"] in used]
+                        for n in definition[2:]:
+                            if n[0]=="w:lvl":
+                                n[2:]=[child for child in n[2:] if child[0] in ("w:start","w:numFmt")]
             result[name] = [media_type(name), tree]
         return result
 
@@ -235,6 +244,18 @@ def prepare(c, file):
                 frame = args[1] if len(args)>1 else {}
                 ps.append({"format": {"alignment":frame.get("alignment","")}, "picture":frame,
                            "tile":str(ROOT/"assets"/"tile.png"), "watermark":kind=="Watermark"})
+            elif kind in ("ListItem","ListItemRun"):
+                simple=kind=="ListItem"
+                level=args[1 if simple else 0] if len(args)>int(simple) else 0
+                i=3 if simple else 1
+                style=args[i] if len(args)>i else None
+                li={"level":level or 0}
+                if isinstance(style,str):
+                    li["name"]=style
+                elif isinstance(style,dict):
+                    li["preset"]=style.get("listType",0)
+                runs=[[args[0],args[2] if len(args)>2 and isinstance(args[2],dict) else {}]] if simple else [r for p in story(children,True) for r in p.get("runs",[])]
+                ps.append({"format":paragraph(args,i+1),"list":li,"runs":runs})
             elif kind == "Remove":
                 if args and 0 <= args[0] < len(ps):
                     ps[args[0]] = None
@@ -300,7 +321,12 @@ def prepare(c, file):
         rec["sections"].append(sec)
     if c.get("reverse"):
         rec["sections"].reverse()
-    unsupported.update(set(c) - {"parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    if "register" in c and all(op[0]=="addNumberingStyle" for op in c["register"]):
+        rec["numbering"]=[dict(op[2],name=op[1]) for op in c["register"]]
+    else:
+        if c.get("register"):
+            unsupported.add("register")
+    unsupported.update(set(c) - {"register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
@@ -323,7 +349,7 @@ def run(lang, cases, expected, report, samples):
             want = expected[case["id"]]
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("lists-preset-9","numbering-decimal","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want)

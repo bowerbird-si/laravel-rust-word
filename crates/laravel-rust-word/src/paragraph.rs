@@ -65,7 +65,7 @@ pub struct ParagraphFormat {
     pub border_bottom_size: u16,
 }
 impl ParagraphFormat {
-    pub(crate) fn write(&self, x: &mut String) -> io::Result<()> {
+    pub(crate) fn write(&self, x: &mut String, list: Option<(usize, u8)>) -> io::Result<()> {
         for (tag, on) in [
             ("keepNext", self.keep_next),
             ("keepLines", self.keep_lines),
@@ -77,6 +77,11 @@ impl ParagraphFormat {
         }
         if self.widow_control == Some(false) {
             prop(x, "widowControl", Some("0"))?;
+        }
+        if let Some((id, level)) = list {
+            x.push_str(&format!(
+                r#"<w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{id}"/></w:numPr>"#
+            ));
         }
         if self.border_bottom_size != 0 {
             x.push_str(&format!(

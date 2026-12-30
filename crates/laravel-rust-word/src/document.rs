@@ -3,6 +3,8 @@ use crate::Table;
 /// PhpWord document. Start with `Document::default()`.
 #[derive(Default, Debug, Clone)]
 pub struct Document {
+    /// Named sequences in registration order.
+    pub numbering: Vec<crate::Numbering>,
     /// Advisory Word editing mode. No encryption.
     pub editing: Option<String>,
     /// Sections in display order.
@@ -92,6 +94,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Numbered or bulleted list membership.
+    pub list: Option<crate::ListItem>,
     /// Picture in the current story.
     pub picture: Option<crate::Picture>,
     /// Heading depth or zero for document title.

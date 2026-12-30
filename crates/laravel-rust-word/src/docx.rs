@@ -127,7 +127,12 @@ pub(crate) fn paragraphs(
         } else {
             x.push_str("<w:p><w:pPr>");
             prop(x, "pStyle", p.style.as_deref())?;
-            p.format.write(x)?;
+            let list = p
+                .list
+                .as_ref()
+                .map(|l| story.lists.resolve(l).map(|id| (id, l.level)))
+                .transpose()?;
+            p.format.write(x, list)?;
             x.push_str("</w:pPr>");
         }
         if let Some(picture) = &p.picture {
@@ -229,6 +234,7 @@ impl Document {
         let mut body = DOCSTART.to_owned();
         let mut charts = 0;
         let mut story = crate::link::Story::default();
+        story.lists.defs.clone_from(&self.numbering);
         for (i, s) in self.sections.iter().enumerate() {
             paragraphs(&mut body, &s.paragraphs, charts, 0, &mut story)?;
             for chart in s.paragraphs.iter().filter_map(|p| p.chart.as_ref()) {
@@ -265,9 +271,11 @@ impl Document {
                     return Err(invalid("chart in running story"));
                 }
                 let mut running = crate::link::Story::default();
+                running.lists = std::mem::take(&mut story.lists);
                 running.media = std::mem::take(&mut story.media);
                 paragraphs(&mut x, ps, 0, 0, &mut running)?;
                 story.media = running.media;
+                story.lists = running.lists;
                 if !running.rels.is_empty() {
                     total += running.rels.len();
                     parts.insert(
@@ -323,6 +331,13 @@ impl Document {
             "word/document.xml".into(),
             (body + "</w:body></w:document>").into_bytes(),
         );
+        if !story.lists.defs.is_empty() {
+            parts.insert("word/numbering.xml".into(), story.lists.xml()?);
+            rels.push_str(&relation("numbering", "numbering", "numbering.xml"));
+            types.push_str(&format!(
+                r#"<Override PartName="/word/numbering.xml" ContentType="{CONTENTTYPE}numbering+xml"/>"#
+            ));
+        }
         story.media.finish(&mut parts, &mut types, total)?;
         parts.insert("[Content_Types].xml".into(), (types + "</Types>").into_bytes());
         parts.insert(

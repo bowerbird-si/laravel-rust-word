@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod numbering;
+pub use numbering::{Level, ListItem, Numbering};
 mod picture;
 pub use picture::{Frame, Picture};
 mod parts;

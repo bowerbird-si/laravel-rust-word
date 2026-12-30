@@ -24,6 +24,20 @@ def standard_tables(expected):
         for name, part in expected.get("parts", expected).items():
             if name.startswith("word/") and name.endswith(".xml"):
                 visit(part[1])
+                if name == "word/numbering.xml":
+                    for definition in part[1][2:]:
+                        if definition[0] != "w:abstractNum":
+                            continue
+                        for level in definition[2:]:
+                            if level[0] == "w:lvl":
+                                for props in level[2:]:
+                                    if props[0] == "w:pPr":
+                                        for tabs in props[2:]:
+                                            if tabs[0] == "w:tabs":
+                                                for tab in tabs[2:]:
+                                                    if tab == ["w:tab", {"w:val":"num"}]:
+                                                        tab[1]["w:pos"]="0"
+                                                        applied.add("required-numbering-tab-position")
     return sorted(applied)
 
 

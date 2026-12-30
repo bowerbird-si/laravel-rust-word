@@ -526,3 +526,10 @@ upstream = "Word2007 table markup (grid-column-width-only)"
 status = "diverged"
 reason = "PHP writes invalid XML here. CT_TblGridCol permits w:w and excludes w:type."
 core = false
+
+[[ability]]
+id = "required-numbering-tab-position"
+upstream = "Word2007 list marker tab stops"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_TabStop requires w:pos. Use zero for an unspecified numbering tab."
+core = false

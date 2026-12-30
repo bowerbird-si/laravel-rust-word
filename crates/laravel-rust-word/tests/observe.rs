@@ -15,22 +15,33 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
-        picture: v["tile"].as_str().map(|file| {
-            let f = &v["picture"];
-            let num = |key: &str| f[key].as_f64().unwrap_or_default();
-            let frame = laravel_rust_word::Frame {
-                width: num("width"),
-                height: num("height"),
-                left: num("marginLeft"),
-                top: num("marginTop"),
-                positioning: s(&f["positioning"]).into(),
-                wrap: s(&f["wrappingStyle"]).into(),
-                pixels: false,
-            };
-            let mut pic = laravel_rust_word::Picture::new(&fs::read(file)?, frame)?;
-            pic.watermark = v["watermark"] == true;
-            Ok::<_,io::Error>(pic)
-        }).transpose()?,
+        list: v["list"].as_object().map(|_| {
+            let l = &v["list"];
+            laravel_rust_word::ListItem {
+                name: s(&l["name"]).into(),
+                level: l["level"].as_u64().unwrap_or_default() as u8,
+                preset: l["preset"].as_u64().unwrap_or_default() as u8,
+            }
+        }),
+        picture: v["tile"]
+            .as_str()
+            .map(|file| {
+                let f = &v["picture"];
+                let num = |key: &str| f[key].as_f64().unwrap_or_default();
+                let frame = laravel_rust_word::Frame {
+                    width: num("width"),
+                    height: num("height"),
+                    left: num("marginLeft"),
+                    top: num("marginTop"),
+                    positioning: s(&f["positioning"]).into(),
+                    wrap: s(&f["wrappingStyle"]).into(),
+                    pixels: false,
+                };
+                let mut pic = laravel_rust_word::Picture::new(&fs::read(file)?, frame)?;
+                pic.watermark = v["watermark"] == true;
+                Ok::<_, io::Error>(pic)
+            })
+            .transpose()?,
         heading: v["heading"].as_u64().map(|n| n as u8),
         page_break: v["pageBreak"] == true,
         text_break: v["textBreak"] == true,
@@ -87,12 +98,17 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 .map(|row| {
                     a(row)
                         .iter()
-                        .map(|c| Ok::<_,io::Error>(laravel_rust_word::Cell {
-                            width: c["width"].as_u64().unwrap_or_default() as u32,
-                            span: c["span"].as_u64().unwrap_or_default() as u16,
-                            merge: c["merge"].as_str().filter(|s| !s.is_empty()).map(String::from),
-                            content: a(&c["content"]).iter().map(paragraph).collect::<io::Result<_>>()?,
-                        }))
+                        .map(|c| {
+                            Ok::<_, io::Error>(laravel_rust_word::Cell {
+                                width: c["width"].as_u64().unwrap_or_default() as u32,
+                                span: c["span"].as_u64().unwrap_or_default() as u16,
+                                merge: c["merge"].as_str().filter(|s| !s.is_empty()).map(String::from),
+                                content: a(&c["content"])
+                                    .iter()
+                                    .map(paragraph)
+                                    .collect::<io::Result<_>>()?,
+                            })
+                        })
                         .collect::<io::Result<Vec<_>>>()
                 })
                 .collect::<io::Result<_>>()?,
@@ -195,11 +211,39 @@ fn counts(t: &Template) -> io::Result<V> {
 }
 fn observe(v: &V) -> io::Result<V> {
     let mut d = Document::default();
+    for scheme in a(&v["numbering"]) {
+        d.numbering.push(laravel_rust_word::Numbering {
+            name: s(&scheme["name"]).into(),
+            kind: s(&scheme["type"]).into(),
+            levels: a(&scheme["levels"])
+                .iter()
+                .map(|l| {
+                    let num = |key: &str| l[key].as_u64().unwrap_or_default() as u32;
+                    laravel_rust_word::Level {
+                        format: s(&l["format"]).into(),
+                        text: s(&l["text"]).into(),
+                        suffix: s(&l["suffix"]).into(),
+                        font: s(&l["font"]).into(),
+                        left: num("left"),
+                        hanging: num("hanging"),
+                        tab_pos: num("tabPos"),
+                        start: l["start"].as_u64().map(|n| n as u32),
+                    }
+                })
+                .collect(),
+        });
+    }
     for sec in a(&v["sections"]) {
         let p = d.section();
         p.paragraphs = a(&sec["body"]).iter().map(paragraph).collect::<io::Result<_>>()?;
-        p.header = a(&sec["header"]).iter().map(paragraph).collect::<io::Result<_>>()?;
-        p.footer = a(&sec["footer"]).iter().map(paragraph).collect::<io::Result<_>>()?;
+        p.header = a(&sec["header"])
+            .iter()
+            .map(paragraph)
+            .collect::<io::Result<_>>()?;
+        p.footer = a(&sec["footer"])
+            .iter()
+            .map(paragraph)
+            .collect::<io::Result<_>>()?;
         let page = &sec["page"];
         if let Some(name) = page["paperSize"].as_str() {
             p.page.paper(name)?;
