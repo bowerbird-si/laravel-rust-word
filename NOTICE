@@ -1,0 +1,11 @@
+laravel-rust-word
+Copyright (c) 2026 Bowerbird SI. MIT License (see LICENSE).
+
+This software reproduces the behaviour of the following project. It is an independent implementation,
+written from public specifications and from the observed behaviour of that project, and contains no code
+from it.
+
+--------------------------------------------------------------------------------
+phpoffice/phpword 1.4.0
+https://github.com/PHPOffice/PHPWord
+Licence: LGPL-3.0-only
