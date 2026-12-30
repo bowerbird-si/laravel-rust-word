@@ -64,7 +64,8 @@ core = false
 [[ability]]
 id = "headers"
 upstream = "Default, first and even headers and footers"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::running_content"]
 core = true
 
 [[ability]]
@@ -124,7 +125,8 @@ core = false
 [[ability]]
 id = "lists"
 upstream = "Simple lists and mixed-content list items"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/numbering.rs::numbering"]
 core = true
 
 [[ability]]
@@ -166,13 +168,15 @@ core = true
 [[ability]]
 id = "watermark"
 upstream = "Header watermark"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::running_content"]
 core = false
 
 [[ability]]
 id = "links"
 upstream = "External links, internal anchors and bookmarks"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/links.rs::links"]
 core = true
 
 [[ability]]
@@ -220,7 +224,8 @@ core = false
 [[ability]]
 id = "textbox"
 upstream = "Positioned text boxes, margins and children"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::running_content"]
 core = false
 
 [[ability]]
@@ -250,19 +255,22 @@ core = false
 [[ability]]
 id = "breaks"
 upstream = "Line and page breaks"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/blocks.rs::document_blocks"]
 core = false
 
 [[ability]]
 id = "properties"
 upstream = "Standard and custom document metadata"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::running_content"]
 core = false
 
 [[ability]]
 id = "settings"
 upstream = "Proofing, zoom, hyphenation, layout, updates and compatibility"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::running_content"]
 core = false
 
 [[ability]]
@@ -403,13 +411,15 @@ core = true
 [[ability]]
 id = "complex"
 upstream = "Formatted inline and paragraph replacements"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/complex.rs::rich"]
 core = false
 
 [[ability]]
 id = "template-image"
 upstream = "Image substitutions, dimensions, ratio and lazy values"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/media.rs::picture", "crates/laravel-rust-word/tests/media.rs::empty_dimensions"]
 core = false
 
 [[ability]]
@@ -428,25 +438,29 @@ core = false
 [[ability]]
 id = "blocks"
 upstream = "Clone, index, populate, replace and delete blocks"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/repeat.rs::repeat", "crates/laravel-rust-word/tests/marker.rs::literal_block"]
 core = true
 
 [[ability]]
 id = "rows"
 upstream = "Clone, populate and delete table rows including vertical continuations"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/table.rs::rows", "crates/laravel-rust-word/tests/table.rs::fill_rows", "crates/laravel-rust-word/tests/stories.rs::merged_row_deletion"]
 core = true
 
 [[ability]]
 id = "template-file"
 upstream = "Load, inspect, update fields and save template package"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/files.rs::files", "crates/laravel-rust-word/tests/complex.rs::control"]
 core = false
 
 [[ability]]
 id = "template-xml"
 upstream = "Replace XML ranges and apply caller-supplied stylesheet"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/transform.rs::finite_and_transform", "crates/laravel-rust-word/tests/transform.rs::replace_xml_block"]
 core = false
 
 [[ability]]
@@ -470,12 +484,14 @@ reason = "Use signed UTF-16 units with fallback characters as required by RTF 1.
 [[ability]]
 id = "text-tools"
 upstream = "Unicode helpers, control escapes, decimal formatting and style keys"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::legacy_helpers"]
 
 [[ability]]
 id = "legacy-drawing"
 upstream = "Legacy drawing measurements and RGB conversion"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/stories.rs::legacy_helpers"]
 
 [[ability]]
 id = "page-integers"
