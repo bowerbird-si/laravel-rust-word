@@ -13,6 +13,25 @@ fn a(v: &V) -> &[V] {
 }
 fn paragraph(v: &V) -> Paragraph {
     let mut p = Paragraph::default();
+    if let Some(rows) = v["rows"].as_array() {
+        p.table = Some(laravel_rust_word::Table {
+            border: v["border"].as_u64().map(|n| n as u16),
+            rows: rows
+                .iter()
+                .map(|row| {
+                    a(row)
+                        .iter()
+                        .map(|c| laravel_rust_word::Cell {
+                            width: c["width"].as_u64().unwrap_or_default() as u32,
+                            span: c["span"].as_u64().unwrap_or_default() as u16,
+                            merge: c["merge"].as_str().filter(|s| !s.is_empty()).map(String::from),
+                            content: a(&c["content"]).iter().map(paragraph).collect(),
+                        })
+                        .collect()
+                })
+                .collect(),
+        })
+    }
     for item in a(&v["runs"]) {
         let f = &item[1];
         p.push(
@@ -116,6 +135,23 @@ fn observe(v: &V) -> io::Result<V> {
             let key = s(&op[1]);
             match s(&op[0]) {
                 "setValue" => t.set_value(key, s(&op[2]), op[3].as_i64().unwrap_or(-1))?,
+                "cloneRow" => t.clone_row(key, op[2].as_u64().unwrap_or(1) as usize)?,
+                "deleteRow" => t.delete_row(key)?,
+                "setComplexValue" => t.set_rich(
+                    key,
+                    s(&op[2]),
+                    Font {
+                        bold: Some(true),
+                        ..Font::default()
+                    },
+                )?,
+                "setComplexBlock" => t.set_table(
+                    key,
+                    &laravel_rust_word::Table {
+                        rows: vec![vec![laravel_rust_word::Cell::text(1200, s(&op[2]))]],
+                        border: None,
+                    },
+                )?,
                 "cloneBlock" => {
                     if op[3] != false {
                         t.clone_block(key, op[2].as_u64().unwrap_or(1) as usize, op[4] == true)?

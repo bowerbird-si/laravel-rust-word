@@ -134,7 +134,11 @@ def prepare(c, file):
     if "template" in c:
         rec["template"] = []
         for op in c["template"]:
-            if op[0] == "setValues":
+            if op[0] == "cloneRowAndSetValues":
+                rec["template"].append(["cloneRow",op[1],len(op[2])])
+                for i, values in enumerate(op[2],1):
+                    rec["template"].extend(["setValue", f"{k}#{i}", val] for k,val in values.items())
+            elif op[0] == "setValues":
                 rec["template"].extend(["setValue", k, v] for k, v in op[1].items())
             elif op[0] == "setValue" and isinstance(op[1], list):
                 vals = op[2] if isinstance(op[2], list) else [op[2]] * len(op[1])
@@ -151,6 +155,19 @@ def prepare(c, file):
                 ps.append({"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
             elif kind == "TextRun":
                 ps.append({"runs": [r for p in story(children) for r in p.get("runs", [])]})
+            elif kind == "Table":
+                rows = []
+                for row in children:
+                    cells = []
+                    for cell in row[2] if len(row) > 2 else []:
+                        options = cell[1] if len(cell)>1 else []
+                        style = options[1] if len(options)>1 and isinstance(options[1],dict) else {}
+                        cells.append({"width": options[0] if options and isinstance(options[0],int) and options[0]>=0 else 0,
+                                      "merge": style.get("vMerge") or "", "span":style.get("gridSpan") or 0,
+                                      "content":story(cell[2] if len(cell)>2 else [])})
+                    rows.append(cells)
+                props = args[0] if args and isinstance(args[0],dict) else {}
+                ps.append({"rows":rows,"border":props.get("borderSize")})
             elif kind in ("Chart", "Formula"):
                 ps.append({kind.lower(): args})
             elif kind == "Import":
