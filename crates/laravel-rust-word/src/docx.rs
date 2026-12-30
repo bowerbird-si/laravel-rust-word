@@ -121,6 +121,10 @@ pub(crate) fn paragraphs(
             t.write(x, &story.headings)?;
             continue;
         }
+        if let Some(s) = &p.shape {
+            s.write(x)?;
+            continue;
+        }
         if p.block(x, &mut story.bookmark, &mut story.title_index, &story.titles)? {
             continue;
         }
@@ -159,6 +163,9 @@ pub(crate) fn paragraphs(
                 p.format.write(x, list)?;
             }
             x.push_str("</w:pPr>");
+        }
+        if let Some(o) = &p.object {
+            story.object(x, o)?;
         }
         if let Some(picture) = &p.picture {
             story.picture(x, picture)?;

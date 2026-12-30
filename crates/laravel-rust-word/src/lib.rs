@@ -31,6 +31,8 @@ pub use document::*;
 
 mod controls;
 mod docx;
+mod drawing;
+pub use drawing::{Object, Outline, Shape};
 mod toc;
 pub use toc::Toc;
 mod notes;

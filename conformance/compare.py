@@ -261,6 +261,18 @@ def prepare(c, file):
                     ps.append({"runs":[marker]})
                 else:
                     ps[start]["runs"].append(marker)
+            elif kind in ("Shape","Line"):
+                opts=(args[0] if kind=="Line" else args[1] if len(args)>1 else {}) or {}
+                effect=opts.get("extrusion",{})
+                shadow=opts.get("shadow",{})
+                stroke=dict(opts.get("outline",{})) if kind=="Shape" else dict(opts)
+                if "beginArrow" in stroke:stroke["startArrow"]=stroke.pop("beginArrow")
+                ps.append({"shape":{"kind":args[0] if kind=="Shape" else "line","connector":kind=="Line",
+                    "frame":opts.get("frame",opts),"points":opts.get("points",""),"roundness":opts.get("roundness",0),
+                    "fill":opts.get("fill",{}).get("color",""),"shadow":shadow.get("color",""),"offset":shadow.get("offset",""),
+                    "extrusion":effect.get("type",""),"extrusionColor":effect.get("color",""),"outline":stroke or None}})
+            elif kind in ("OLEObject","Object"):
+                ps.append({"extension":args[0],"objectPath":str(ROOT/"cases"/"ink.doc"),"preview":str(ROOT/"assets"/"tile.png")})
             elif kind=="Change":
                 ps.append({"runs":[[args[0],{"change":args[1]}]]})
             elif kind=="CheckBox":
@@ -450,7 +462,7 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want) + clone_rules + block_rules

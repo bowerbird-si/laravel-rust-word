@@ -93,7 +93,7 @@ pub(crate) fn start(x: &mut String) {
     x.push_str(&format!(r#"<w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:r="{RELNS}">"#));
 }
 impl Frame {
-    pub(crate) fn write(&self, x: &mut String) -> io::Result<()> {
+    pub(crate) fn dimensions_xml(&self, x: &mut String) -> io::Result<()> {
         let u = if self.pixels { "px" } else { "pt" };
         let (w, h, l, t) = (self.width, self.height, self.left, self.top);
         if w <= 0. || h <= 0. || [w, h, l, t].iter().any(|n| !n.is_finite() || n.abs() > 1e6) {
@@ -102,6 +102,10 @@ impl Frame {
         x.push_str(&format!(
             "width:{w}{u}; height:{h}{u}; margin-left:{l}{u}; margin-top:{t}{u};"
         ));
+        Ok(())
+    }
+    pub(crate) fn write(&self, x: &mut String) -> io::Result<()> {
+        self.dimensions_xml(x)?;
         match self.positioning.as_str() {
             p @ ("absolute" | "relative") => x.push_str(&format!(" position:{p};")),
             "" => {}
@@ -126,6 +130,7 @@ impl Frame {
 }
 #[derive(Default)]
 pub(crate) struct Media {
+    objects: Vec<(String, Arc<[u8]>)>,
     index: usize,
     bytes: usize,
     items: Vec<(String, Picture)>,
@@ -160,8 +165,12 @@ impl Story {
 }
 impl Media {
     pub fn finish(self, parts: &mut Parts, types: &mut String, total: usize) -> io::Result<()> {
-        if parts.len() + self.items.len() > 4093 || total + self.bytes > MAX {
+        if parts.len() + self.objects.len() + self.items.len() > 4093 || total + self.bytes > MAX {
             return Err(invalid("media limit"));
+        }
+        for (target, data) in self.objects {
+            types.push_str(&format!(r#"<Override PartName="/word/{target}" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>"#));
+            parts.insert(format!("word/{target}"), data.to_vec());
         }
         for (target, image) in self.items {
             types.push_str(&format!(
@@ -170,6 +179,32 @@ impl Media {
             ));
             parts.insert(format!("word/{target}"), image.data.to_vec());
         }
+        Ok(())
+    }
+}
+impl Story {
+    pub(crate) fn object(&mut self, x: &mut String, o: &crate::Object) -> io::Result<()> {
+        if !matches!(
+            o.extension.to_ascii_lowercase().as_str(),
+            "doc" | "xls" | "ppt" | "docx" | "xlsx" | "pptx"
+        ) || o.data.is_empty()
+        {
+            return Err(invalid("invalid object"));
+        }
+        let m = &mut self.media;
+        let len = o.data.len() + o.preview.data.len();
+        if m.index >= 4090 || o.data.len() > 32 << 20 || len > MAX - m.bytes {
+            return Err(invalid("object limit"));
+        }
+        m.index += 1;
+        m.bytes += len;
+        let i = m.index;
+        let file = format!("embeddings/object{i}.bin");
+        let icon = format!("media/icon{i}.{}", o.preview.kind);
+        self.rels.push_str(&format!(r#"<Relationship Id="object{i}" Type="{RELNS}/oleObject" Target="{file}"/><Relationship Id="icon{i}" Type="{RELNS}/image" Target="{icon}"/>"#));
+        m.objects.push((file, o.data.clone()));
+        m.items.push((icon, o.preview.clone()));
+        x.push_str(&format!(r##"<w:r><w:object xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="{RELNS}" w:dxaOrig="249" w:dyaOrig="160"><v:shape id="object{i}" type="#_x0000_t75" style="width:104px;height:67px" o:ole=""><v:imagedata o:title="" r:id="icon{i}"/></v:shape><o:OLEObject DrawAspect="Icon" ProgID="Package" Type="Embed" ShapeID="object{i}" ObjectID="_{i}" r:id="object{i}"/></w:object></w:r>"##));
         Ok(())
     }
 }

@@ -15,6 +15,49 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        object: if let Some(ext) = v["extension"].as_str() {
+            Some(Box::new(laravel_rust_word::Object {
+                extension: ext.into(),
+                data: fs::read(s(&v["objectPath"]))?.into(),
+                preview: laravel_rust_word::Picture::new(&fs::read(s(&v["preview"]))?, Default::default())?,
+            }))
+        } else {
+            None
+        },
+        shape: if v["shape"].is_object() {
+            let q = &v["shape"];
+            let f = &q["frame"];
+            let o = &q["outline"];
+            Some(Box::new(laravel_rust_word::Shape {
+                kind: s(&q["kind"]).into(),
+                points: s(&q["points"]).into(),
+                frame: laravel_rust_word::Frame {
+                    width: f["width"].as_f64().unwrap_or_default(),
+                    height: f["height"].as_f64().unwrap_or_default(),
+                    left: f["marginLeft"].as_f64().unwrap_or_default(),
+                    top: f["marginTop"].as_f64().unwrap_or_default(),
+                    ..Default::default()
+                },
+                roundness: q["roundness"].as_u64().unwrap_or_default() as u16,
+                fill: s(&q["fill"]).into(),
+                shadow: s(&q["shadow"]).into(),
+                offset: s(&q["offset"]).into(),
+                extrusion: s(&q["extrusion"]).into(),
+                extrusion_color: s(&q["extrusionColor"]).into(),
+                connector: q["connector"] == true,
+                outline: o.is_object().then(|| laravel_rust_word::Outline {
+                    weight: o["weight"].as_f64().unwrap_or_default(),
+                    color: s(&o["color"]).into(),
+                    dash: s(&o["dash"]).into(),
+                    line: s(&o["line"]).into(),
+                    end_cap: s(&o["endCap"]).into(),
+                    start_arrow: s(&o["startArrow"]).into(),
+                    end_arrow: s(&o["endArrow"]).into(),
+                }),
+            }))
+        } else {
+            None
+        },
         known_page: v["knownPage"].as_u64().unwrap_or_default() as u32,
         toc: v["toc"].as_object().map(|t| {
             Box::new(laravel_rust_word::Toc {
@@ -848,7 +891,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if matches!(e.to_string().as_str(),"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

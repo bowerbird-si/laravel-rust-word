@@ -127,6 +127,10 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Standalone shape or connector.
+    pub shape: Option<Box<crate::Shape>>,
+    /// Office attachment with preview.
+    pub object: Option<Box<crate::Object>>,
     /// Table of contents placeholder.
     pub toc: Option<Box<crate::Toc>>,
     /// Cached page for this heading, zero if unknown.
