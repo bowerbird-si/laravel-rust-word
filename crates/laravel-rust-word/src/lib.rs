@@ -39,5 +39,7 @@ mod reader;
 mod odparts;
 mod odt;
 
-mod rtf;
+mod chart;
 mod legacy;
+mod rtf;
+pub use chart::{Chart, Series};

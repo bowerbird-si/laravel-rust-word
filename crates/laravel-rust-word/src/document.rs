@@ -71,6 +71,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Optional inline DrawingML chart.
+    pub chart: Option<crate::Chart>,
     /// Named paragraph style.
     pub style: Option<String>,
     /// Inline text in insertion order.

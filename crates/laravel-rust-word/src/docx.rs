@@ -67,7 +67,7 @@ fn font(x: &mut String, f: &Font) -> io::Result<()> {
     x.push_str("</w:rPr>");
     Ok(())
 }
-fn paragraphs(x: &mut String, ps: &[Paragraph]) -> io::Result<()> {
+fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize) -> io::Result<()> {
     for p in ps {
         if x.len() > MAX {
             return Err(invalid("output exceeds 128 MiB"));
@@ -75,6 +75,10 @@ fn paragraphs(x: &mut String, ps: &[Paragraph]) -> io::Result<()> {
         x.push_str("<w:p><w:pPr>");
         prop(x, "pStyle", p.style.as_deref())?;
         x.push_str("</w:pPr>");
+        if let Some(chart) = &p.chart {
+            id += 1;
+            chart.inline(x, id);
+        }
         for r in &p.runs {
             if x.len() > MAX {
                 return Err(invalid("output exceeds 128 MiB"));
@@ -139,8 +143,24 @@ impl Document {
         let mut total = styles.len();
         parts.insert("word/styles.xml".into(), styles.into_bytes());
         let mut body = DOCSTART.to_owned();
+        let mut charts = 0;
         for (i, s) in self.sections.iter().enumerate() {
-            paragraphs(&mut body, &s.paragraphs)?;
+            paragraphs(&mut body, &s.paragraphs, charts)?;
+            for chart in s.paragraphs.iter().filter_map(|p| p.chart.as_ref()) {
+                charts += 1;
+                if parts.len() >= 4093 {
+                    return Err(invalid("too many charts"));
+                }
+                let b = chart.xml()?;
+                total += b.len();
+                if total > MAX {
+                    return Err(invalid("chart output limit"));
+                }
+                let name = format!("charts/chart{charts}.xml");
+                parts.insert(format!("word/{name}"), b);
+                rels.push_str(&relation(&format!("chart{charts}"), "chart", &name));
+                types.push_str(&format!(r#"<Override PartName="/word/{name}" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>"#));
+            }
             let last = i + 1 == self.sections.len();
             if !last {
                 body.push_str("<w:p><w:pPr>")
@@ -156,7 +176,10 @@ impl Document {
                 let id = format!("{kind}{}", i + 1);
                 let name = format!("{id}.xml");
                 let mut x = format!(r#"<w:{root} xmlns:w="{WORDNS}">"#);
-                paragraphs(&mut x, ps)?;
+                if ps.iter().any(|p| p.chart.is_some()) {
+                    return Err(invalid("chart in running story"));
+                }
+                paragraphs(&mut x, ps, 0)?;
                 x.push_str(&format!("</w:{root}>"));
                 total += x.len();
                 if total > MAX {
