@@ -102,6 +102,9 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-word/blob/main/docs
 <!-- /kit:counts -->
 
 <!-- kit:related -->
+## Related packages
+
+- [`laravel-go-word`](https://github.com/bowerbird-si/laravel-go-word): the Go version of this package.
 <!-- /kit:related -->
 
 ## Contributing
