@@ -116,6 +116,8 @@ entire case merely because one attribute differs.
    w14:textId, w:hash and w:salt. Drop id on v:shape, v:rect, v:line, wp:docPr and pic:cNvPr,
    w:val on w:id and w:id on w:ins and w:del. Renumber comment IDs by first occurrence from
    zero across range markers, references and definitions. The cases have one comment each.
+   In import cases only, replace generated checkbox names (checkbox plus six lowercase hex
+   digits) with checkbox plus the zero-based ffData position in the part.
    Check relationship and marker pairing separately before discarding opaque IDs.
 5. For word/styles.xml keep defaults and only styles listed in styles, using w:name as styleId
    when absent. In word/numbering.xml without explicit register calls retain only levels whose

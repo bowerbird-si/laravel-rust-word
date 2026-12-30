@@ -98,6 +98,14 @@ function packageFacts(string $path, array $case): array {
         $root=$doc->documentElement;
         if ($p==='word/document.xml') $root=$doc->getElementsByTagName('body')->item(0);
         if ($p==='content.xml') $root=$doc->getElementsByTagName('body')->item(0);
+        if (($case['ability']??'')==='import') {
+            foreach ($root->getElementsByTagName('ffData') as $position=>$field) {
+                $name=$field->getElementsByTagName('name')->item(0);
+                if ($name && preg_match('/^checkbox[0-9a-f]{6}$/', $name->getAttribute('w:val'))) {
+                    $name->setAttribute('w:val', 'checkbox'.$position);
+                }
+            }
+        }
         if ($p==='word/styles.xml') {
             foreach (iterator_to_array($root->childNodes) as $s)
                 if ($s instanceof DOMElement && $s->localName==='style') {
