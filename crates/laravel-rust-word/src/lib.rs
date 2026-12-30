@@ -43,3 +43,5 @@ mod chart;
 mod legacy;
 mod rtf;
 pub use chart::{Chart, Series};
+mod math;
+pub use math::Atom;

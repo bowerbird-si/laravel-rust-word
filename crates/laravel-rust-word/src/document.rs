@@ -71,6 +71,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Ordered Office Math expression.
+    pub formula: Vec<crate::Atom>,
     /// Optional inline DrawingML chart.
     pub chart: Option<crate::Chart>,
     /// Named paragraph style.

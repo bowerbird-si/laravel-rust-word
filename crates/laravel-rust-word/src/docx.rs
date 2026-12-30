@@ -75,6 +75,7 @@ fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize) -> io::Result<()>
         x.push_str("<w:p><w:pPr>");
         prop(x, "pStyle", p.style.as_deref())?;
         x.push_str("</w:pPr>");
+        crate::math::write(x,&p.formula)?;
         if let Some(chart) = &p.chart {
             id += 1;
             chart.inline(x, id);
