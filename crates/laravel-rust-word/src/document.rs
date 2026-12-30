@@ -127,6 +127,10 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Table of contents placeholder.
+    pub toc: Option<Box<crate::Toc>>,
+    /// Cached page for this heading, zero if unknown.
+    pub known_page: u32,
     /// Legacy form field before the text runs.
     pub form: Option<crate::FormField>,
     /// Structured control before the text runs.

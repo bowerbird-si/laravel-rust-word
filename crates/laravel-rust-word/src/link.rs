@@ -50,6 +50,7 @@ impl Link {
 }
 #[derive(Default)]
 pub(crate) struct Story {
+    pub headings: Vec<crate::toc::Heading>,
     pub annotations: Option<Box<crate::notes::Annotations>>,
     pub mark_id: usize,
     pub titles: std::collections::BTreeMap<u8, String>,

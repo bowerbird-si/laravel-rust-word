@@ -31,6 +31,8 @@ pub use document::*;
 
 mod controls;
 mod docx;
+mod toc;
+pub use toc::Toc;
 mod notes;
 pub use controls::{Control, FormField, Revision, Ruby};
 pub use notes::{Comment, Note, NoteNumbering};

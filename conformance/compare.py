@@ -322,8 +322,11 @@ def prepare(c, file):
                     ps.append({"runs":[["\n",{"break":True}]]} if inline else {"textBreak":True})
             elif kind == "PageBreak":
                 ps.append({"pageBreak":True})
+            elif kind=="TOC":
+                font,layout,lo,hi=(args+[None]*4)[:4]
+                ps.append({"toc":{"font":font or {},"min":lo or 1,"max":hi,**{"indent":0,"tabLeader":"","tabPos":0,**(layout or {})}}})
             elif kind == "Title" and args and isinstance(args[0],str):
-                ps.append({"heading":args[1] if len(args)>1 else 1,"runs":[[args[0],{}]]})
+                ps.append({"knownPage":args[2] if len(args)>2 else 0,"heading":args[1] if len(args)>1 else 1,"runs":[[args[0],{}]]})
             elif kind == "Field" and len(args)==1 and args[0] in ("PAGE","NUMPAGES","FILENAME","DATE"):
                 ps.append({"field":args[0]})
             elif kind == "Bookmark":
@@ -447,7 +450,7 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want) + clone_rules + block_rules

@@ -117,6 +117,10 @@ pub(crate) fn paragraphs(
             crate::preserve::preserve(x, &p.preserve)?;
             continue;
         }
+        if let Some(t) = &p.toc {
+            t.write(x, &story.headings)?;
+            continue;
+        }
         if p.block(x, &mut story.bookmark, &mut story.title_index, &story.titles)? {
             continue;
         }
@@ -246,6 +250,18 @@ impl Document {
             .filter_map(|s| s.heading.map(|h| (h, s.name.clone())))
             .collect();
         story.annotations = Some(Box::default());
+        story.headings = self
+            .sections
+            .iter()
+            .flat_map(|s| &s.paragraphs)
+            .filter_map(|p| {
+                p.heading.map(|depth| crate::toc::Heading {
+                    depth,
+                    text: p.runs.iter().map(|r| r.text.as_str()).collect(),
+                    page: p.known_page,
+                })
+            })
+            .collect();
         story.lists.defs.clone_from(&self.numbering);
         for (i, s) in self.sections.iter().enumerate() {
             paragraphs(&mut body, &s.paragraphs, charts, 0, &mut story)?;

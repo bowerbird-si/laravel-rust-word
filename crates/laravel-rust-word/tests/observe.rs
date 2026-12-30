@@ -15,6 +15,21 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        known_page: v["knownPage"].as_u64().unwrap_or_default() as u32,
+        toc: v["toc"].as_object().map(|t| {
+            Box::new(laravel_rust_word::Toc {
+                font: Font {
+                    size: t["font"]["size"].as_f64(),
+                    bold: t["font"]["bold"].as_bool(),
+                    ..Default::default()
+                },
+                min: t["min"].as_u64().unwrap_or(1) as u8,
+                max: t["max"].as_u64().map(|n| n as u8),
+                tab_pos: t["tabPos"].as_u64().unwrap_or_default() as u16,
+                indent: t["indent"].as_u64().unwrap_or_default() as u16,
+                tab_leader: s(&t["tabLeader"]).into(),
+            })
+        }),
         form: v["form"].as_object().map(|f| laravel_rust_word::FormField {
             kind: s(&f["kind"]).into(),
             name: s(&f["name"]).into(),
