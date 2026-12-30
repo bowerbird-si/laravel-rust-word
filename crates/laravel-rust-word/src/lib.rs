@@ -38,3 +38,5 @@ mod reader;
 
 mod odparts;
 mod odt;
+
+mod rtf;
