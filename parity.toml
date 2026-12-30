@@ -28,7 +28,7 @@ count = 839
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-30
 
 [[ability]]
@@ -258,7 +258,8 @@ core = false
 [[ability]]
 id = "charts"
 upstream = "Chart types, multiple series, labels, axes and legends"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/chart.rs::scatter", "crates/laravel-rust-word/tests/chart.rs::palette"]
 core = false
 
 [[ability]]
@@ -306,7 +307,8 @@ core = false
 [[ability]]
 id = "protection"
 upstream = "Editing restrictions and password options"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/password.rs::editing_password"]
 core = false
 
 [[ability]]
@@ -347,19 +349,22 @@ core = true
 [[ability]]
 id = "odt"
 upstream = "OpenDocument text output"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/odwrite.rs::odt_content", "crates/laravel-rust-word/tests/odwrite.rs::picture_description"]
 core = false
 
 [[ability]]
 id = "rtf"
 upstream = "Rich Text Format output, font and colour tables"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/richtext.rs::rich_content", "crates/laravel-rust-word/tests/rtf.rs::rtf"]
 core = false
 
 [[ability]]
 id = "html"
 upstream = "HTML output and writer options"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/export.rs::html_stories", "crates/laravel-rust-word/tests/export.rs::html_list_levels"]
 core = false
 
 [[ability]]
@@ -400,31 +405,36 @@ core = false
 [[ability]]
 id = "import"
 upstream = "HTML fragments and document import"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/import.rs::import_fragment"]
 core = true
 
 [[ability]]
 id = "css"
 upstream = "CSS and presentational attributes"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/import.rs::import_fragment"]
 core = false
 
 [[ability]]
 id = "html-list"
 upstream = "HTML list depth, start and format"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/import.rs::import_fragment"]
 core = false
 
 [[ability]]
 id = "html-table"
 upstream = "HTML tables, row and cell formatting"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/import.rs::import_fragment"]
 core = false
 
 [[ability]]
 id = "html-image"
 upstream = "HTML images, dimensions and positioning"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/import.rs::import_fragment"]
 core = false
 
 [[ability]]
@@ -452,13 +462,14 @@ core = false
 id = "template-image"
 upstream = "Image substitutions, dimensions, ratio and lazy values"
 status = "covered"
-tests = ["crates/laravel-rust-word/tests/media.rs::picture", "crates/laravel-rust-word/tests/media.rs::empty_dimensions"]
+tests = ["crates/laravel-rust-word/tests/media.rs::picture", "crates/laravel-rust-word/tests/media.rs::empty_dimensions", "crates/laravel-rust-word/tests/media.rs::image_batch"]
 core = false
 
 [[ability]]
 id = "template-chart"
 upstream = "Chart substitution and related parts"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/chart.rs::template_chart"]
 core = false
 
 [[ability]]
@@ -486,7 +497,7 @@ core = true
 id = "template-file"
 upstream = "Load, inspect, update fields and save template package"
 status = "covered"
-tests = ["crates/laravel-rust-word/tests/files.rs::files", "crates/laravel-rust-word/tests/complex.rs::control"]
+tests = ["crates/laravel-rust-word/tests/files.rs::files", "crates/laravel-rust-word/tests/complex.rs::control", "crates/laravel-rust-word/tests/files.rs::package_view"]
 core = false
 
 [[ability]]
@@ -499,7 +510,8 @@ core = false
 [[ability]]
 id = "errors"
 upstream = "Invalid options, placement, files and formats"
-status = "planned"
+status = "covered"
+tests = ["crates/laravel-rust-word/tests/template.rs::failed_edits_preserve_values", "crates/laravel-rust-word/tests/budget.rs::stream_budgets"]
 core = false
 
 [[ability]]
@@ -753,56 +765,56 @@ core = false
 
 [[ability]]
 id = "html-mathml"
-upstream = "HTML html-mathml"
+upstream = "HTML mathml"
 status = "diverged"
 reason = "Writes more than PHP. Export MathML with readable alternative text."
 core = false
 
 [[ability]]
 id = "html-text-box"
-upstream = "HTML html-text-box"
+upstream = "HTML text box"
 status = "diverged"
 reason = "Writes more than PHP. Keep the contents of text boxes in a div."
 core = false
 
 [[ability]]
 id = "html-literal-text"
-upstream = "HTML html-literal-text"
+upstream = "HTML literal text"
 status = "diverged"
 reason = "Writes more than PHP. Keep zero and literal spacing instead of substituting a nonbreaking space."
 core = false
 
 [[ability]]
 id = "html-running-stories"
-upstream = "HTML html-running-stories"
+upstream = "HTML running stories"
 status = "diverged"
 reason = "Writes more than PHP. Include optional header and footer elements only on request."
 core = false
 
 [[ability]]
 id = "html-field-results"
-upstream = "HTML html-field-results"
+upstream = "HTML field results"
 status = "diverged"
 reason = "Writes more than PHP. Write the stored result of a field when available. Omit instructions and uncalculated page numbers."
 core = false
 
 [[ability]]
 id = "html-unclosed-paragraph"
-upstream = "HTML html-unclosed-paragraph"
+upstream = "HTML unclosed paragraph"
 status = "diverged"
 reason = "Reads more than PHP. Keep the final paragraph when HTML omits the closing tag."
 core = false
 
 [[ability]]
 id = "paragraph-border-order"
-upstream = "HTML paragraph-border-order"
+upstream = "HTML paragraph border order"
 status = "diverged"
 reason = "PHP writes invalid XML here. Paragraph borders precede spacing."
 core = false
 
 [[ability]]
 id = "integer-css-twips"
-upstream = "HTML integer-css-twips"
+upstream = "HTML integer css twips"
 status = "diverged"
 reason = "PHP writes invalid XML here. Round CSS indentation and paragraph spacing to integral twips."
 core = false
@@ -816,14 +828,14 @@ core = false
 
 [[ability]]
 id = "html-body-text"
-upstream = "HTML html-body-text"
+upstream = "HTML body text"
 status = "diverged"
 reason = "Reads more than PHP. Keep bare text without a body tag."
 core = false
 
 [[ability]]
 id = "html-break-after"
-upstream = "HTML html-break-after"
+upstream = "HTML break after"
 status = "diverged"
 reason = "Reads more than PHP. Keep the paragraph and place its CSS page break after its content."
 core = false
@@ -837,42 +849,42 @@ core = false
 
 [[ability]]
 id = "odt-field-parent"
-upstream = "OpenDocument odt-field-parent"
+upstream = "OpenDocument field parent"
 status = "diverged"
 reason = "PHP writes invalid XML here. A field span belongs inside a paragraph."
 core = false
 
 [[ability]]
 id = "odt-inline-break"
-upstream = "OpenDocument odt-inline-break"
+upstream = "OpenDocument inline break"
 status = "diverged"
 reason = "PHP writes invalid XML here. Use text:line-break rather than a nested paragraph."
 core = false
 
 [[ability]]
 id = "odt-real-list"
-upstream = "OpenDocument odt-real-list"
+upstream = "OpenDocument real list"
 status = "diverged"
 reason = "Writes more than PHP. Keep simple list items with their style and nesting."
 core = false
 
 [[ability]]
 id = "odt-note"
-upstream = "OpenDocument odt-note"
+upstream = "OpenDocument note"
 status = "diverged"
 reason = "Writes more than PHP. Keep footnotes at their reference."
 core = false
 
 [[ability]]
 id = "odt-text-box"
-upstream = "OpenDocument odt-text-box"
+upstream = "OpenDocument text box"
 status = "diverged"
 reason = "Writes more than PHP. Keep text box contents in a named section."
 core = false
 
 [[ability]]
 id = "odt-literal-newline"
-upstream = "OpenDocument odt-literal-newline"
+upstream = "OpenDocument literal newline"
 status = "diverged"
 reason = "Writes more than PHP. Preserve embedded newlines using explicit line breaks."
 core = false
@@ -886,56 +898,56 @@ core = false
 
 [[ability]]
 id = "odt-read-format"
-upstream = "OpenDocument odt-read-format"
+upstream = "OpenDocument read format"
 status = "diverged"
 reason = "Reads more than PHP. Keep text span formatting."
 core = false
 
 [[ability]]
 id = "odt-read-table"
-upstream = "OpenDocument odt-read-table"
+upstream = "OpenDocument read table"
 status = "diverged"
 reason = "Reads more than PHP. Recover table rows and cells."
 core = false
 
 [[ability]]
 id = "odt-read-list"
-upstream = "OpenDocument odt-read-list"
+upstream = "OpenDocument read list"
 status = "diverged"
 reason = "Reads more than PHP. Keep list items and nested levels."
 core = false
 
 [[ability]]
 id = "odt-read-link"
-upstream = "OpenDocument odt-read-link"
+upstream = "OpenDocument read link"
 status = "diverged"
 reason = "Reads more than PHP. Retain the destination and display text."
 core = false
 
 [[ability]]
 id = "odt-read-picture"
-upstream = "OpenDocument odt-read-picture"
+upstream = "OpenDocument read picture"
 status = "diverged"
 reason = "Reads more than PHP. Load the referenced image within package limits."
 core = false
 
 [[ability]]
 id = "odt-read-break"
-upstream = "OpenDocument odt-read-break"
+upstream = "OpenDocument read break"
 status = "diverged"
 reason = "Reads more than PHP. Keep page and line breaks."
 core = false
 
 [[ability]]
 id = "odt-read-field"
-upstream = "OpenDocument odt-read-field"
+upstream = "OpenDocument read field"
 status = "diverged"
 reason = "Reads more than PHP. Identify page and date fields."
 core = false
 
 [[ability]]
 id = "odt-read-note"
-upstream = "OpenDocument odt-read-note"
+upstream = "OpenDocument read note"
 status = "diverged"
 reason = "Reads more than PHP. Keep the note body at its reference."
 core = false
@@ -949,63 +961,63 @@ core = false
 
 [[ability]]
 id = "rtf-formula"
-upstream = "RTF rtf-formula"
+upstream = "RTF formula"
 status = "diverged"
 reason = "Writes more than PHP. Keep the linear form of mathematical expressions."
 core = false
 
 [[ability]]
 id = "rtf-note"
-upstream = "RTF rtf-note"
+upstream = "RTF note"
 status = "diverged"
 reason = "Writes more than PHP. Keep the note body at its reference."
 core = false
 
 [[ability]]
 id = "rtf-box"
-upstream = "RTF rtf-box"
+upstream = "RTF box"
 status = "diverged"
 reason = "Writes more than PHP. Keep the contents of text boxes in a separate group."
 core = false
 
 [[ability]]
 id = "rtf-inner-table"
-upstream = "RTF rtf-inner-table"
+upstream = "RTF inner table"
 status = "diverged"
 reason = "Writes more than PHP. Keep nested table contents with tab and line separators."
 core = false
 
 [[ability]]
 id = "rtf-read-text"
-upstream = "RTF rtf-read-text"
+upstream = "RTF read text"
 status = "diverged"
 reason = "Reads more than PHP. Decode signed Unicode escapes and code pages and preserve tabs, newlines and literal angle brackets."
 core = false
 
 [[ability]]
 id = "rtf-read-table"
-upstream = "RTF rtf-read-table"
+upstream = "RTF read table"
 status = "diverged"
 reason = "Reads more than PHP. Preserve table rows, cell boundaries and cumulative widths."
 core = false
 
 [[ability]]
 id = "rtf-read-italic"
-upstream = "RTF rtf-read-italic"
+upstream = "RTF read italic"
 status = "diverged"
 reason = "Reads more than PHP. Respect the explicit italic reset."
 core = false
 
 [[ability]]
 id = "rtf-read-notes"
-upstream = "RTF rtf-read-notes"
+upstream = "RTF read notes"
 status = "diverged"
 reason = "Reads more than PHP. Read note text separately from the main story."
 core = false
 
 [[ability]]
 id = "rtf-read-stories"
-upstream = "RTF rtf-read-stories"
+upstream = "RTF read stories"
 status = "diverged"
 reason = "Reads more than PHP. Read running stories separately from the main text."
 core = false
@@ -1033,14 +1045,14 @@ core = false
 
 [[ability]]
 id = "chart-axis-auto"
-upstream = "Chart XML axis-auto"
+upstream = "Chart XML axis auto"
 status = "diverged"
 reason = "PHP writes invalid XML here. Omit category-only auto from numeric axes."
 core = false
 
 [[ability]]
 id = "chart-axis-color"
-upstream = "Chart XML axis-color"
+upstream = "Chart XML axis color"
 status = "diverged"
 reason = "PHP writes invalid XML here. Specify the required drawing colour for axis fills."
 core = false
@@ -1054,7 +1066,7 @@ core = false
 
 [[ability]]
 id = "chart-title-escaping"
-upstream = "Chart XML title-escaping"
+upstream = "Chart XML title escaping"
 status = "diverged"
 reason = "PHP writes invalid XML here. Escape XML metacharacters in chart titles."
 core = false

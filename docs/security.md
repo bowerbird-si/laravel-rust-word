@@ -2,7 +2,7 @@
 
 Use this development version with trusted templates and synthetic test files. The writers escape literal text. Editing a DOCX preserves unrelated parts, including embedded files, external references and potentially active content. A macro replacement is not a sanitization step.
 
-Pass image bytes through the application. Do not turn a path or URL taken from a document into a filesystem read or a request. The PNG supplier is called only when a matching name is present.
+Pass image bytes through the application. Do not turn a path or URL taken from a document into a filesystem read or a request. The image supplier is called only when a matching name is present.
 
 Choose the download name and storage destination in application code. Finish serialization before sending response headers. If you need a password to open a file, use an encryption tool. Word editing modes only request restrictions from a compatible editor.
 
@@ -14,6 +14,10 @@ The default ceilings are 32 MiB for input, 32 MiB per expanded entry, 128 MiB of
 
 For example, `let limits = PackageLimits { input_bytes: 4 << 20, entries: 256, ..Default::default() };` sets a 4 MiB input budget and a 256-entry maximum. Pass it to `Template::open_with_limits`, `Document::from_docx_with_limits` or `Document::from_odt_with_limits`. The inner I/O error can be downcast to `LimitError`.
 
-These settings apply to ZIP input. They do not change output, image or XML limits.
+The other ceilings are 128 nested elements or groups, 256 attributes per element, 100,000 relationships, one million XML nodes, 16 MiB per image, 32 million pixels per image and 128 MiB of serialized output. Smaller writer limits check the completed buffer before delivery. They do not cap process memory.
+
+Use `Format::read_with_limits` to limit stream input, `Picture::with_limits` for image construction and `Writer::limits` for delivery. To refuse declared external relationships, macros, controls and embedded packages, call `reject_active_content` before editing a template. This check cannot establish that an arbitrary upload is safe. Use `part` for inspection and reserve `replace_part` for trusted package data.
+
+To restrict editing, choose an editing mode and call `Settings::set_editing_password`. An omitted salt generates 16 random bytes. Zero selects 100,000 iterations. The SHA-1 verifier exists for compatibility with Word. It provides no confidentiality.
 
 Report problems privately as described in [the security policy](../SECURITY.md).

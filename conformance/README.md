@@ -160,3 +160,27 @@ For the four malformed block observations, block-originals.json uses an absent p
 to leave the original document unchanged. Run the same oracle on it to regenerate
 block-observations.json. The comparison replaces only complete marker paragraphs and
 the content between them, then checks the entire result, including the other stories.
+
+### Generated comparison
+
+Use a fresh scratch directory. Keep each generated input bundle as a JSON file
+and the matching oracle result beside it with the suffix .out. Seeds 33 through
+72 with 500 cases each give 20,000 documents across the writers, templates,
+readers, charts and formulas. Generate the observations in the Rust checkout.
+Give both comparison runs the same directory.
+
+For chart titles containing XML metacharacters the reference can fail before
+returning a tree. The companion run changes only the title. The comparison
+requires the exact placeholder at the chart title location, restores the input
+string there and compares the entire tree. The original observation stays intact.
+
+```sh
+python3 conformance/chart_titles.py "$dir" "$scratch/titles.json"
+conformance/oracle "$scratch/titles.json" > "$dir/chart-titles.out" 2>/dev/null
+python3 conformance/compare.py rust "$scratch/fixed-report.json"
+python3 conformance/compare.py rust "$scratch/generated-report.json" --generated "$dir"
+```
+
+Keep the reports and the title input outside the bundle directory. The report
+counts a named correction only when the complete comparison succeeds. The 180
+unit and colour conversions run in the native conversion test suite.

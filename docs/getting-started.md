@@ -60,6 +60,18 @@ fn fill_order() -> std::io::Result<()> {
 
 The package writes a private temporary file in the destination directory and renames it into place after serialization. Choose both paths in your application.
 
+## Images and repeated values
+
+Use `set_image` to replace one image and `set_images` to replace several. Pass an application-owned supplier of PNG, JPEG or GIF bytes. A name such as `${logo:60x40}` requests a box in pixels. The image keeps its proportions by default. A missing name never calls the supplier. If there are fewer option records than names, the first source supplies the remaining names. An error leaves the batch uncommitted.
+
+Block names and delimiters are literal. A block name matches regardless of case, and the markers must be in the main document. `clone_block` reports whether it found the block. The ordinary text replacement methods also search headers and footers.
+
+## Convert a document
+
+Read a document through `Format::read` and select DOCX, ODT, HTML or RTF on the writer. Word 97 is input only. Use template editing when you need untouched Word parts to survive. A conversion reconstructs the content model and can lose page layout, drawing details and embedded objects.
+
+HTML skips print headers and footers by default. Set `HtmlOptions::include_headers_and_footers` to include the default stories in header and footer elements around each section. Fields display their stored result. Page counters without a result stay empty. Formulas use MathML with a readable alternative in HTML, an embedded formula in ODT and linear text in RTF. ODT and HTML use nested lists. RTF records list levels and numbering in the document list table.
+
 ## Next
 
 See [Migrating from PHP](migrating-from-php.md) for the behavioural contract.
