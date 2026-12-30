@@ -82,9 +82,11 @@ HTML skips print headers and footers by default. Set `HtmlOptions::include_heade
 
 ## What survives a conversion
 
-A DOCX import keeps the stored text of fields. When writing DOCX, PAGE, NUMPAGES, SECTIONPAGES, DATE, TIME, REF, PAGEREF, SEQ, TOC and STYLEREF can still update. HYPERLINK can update when the target passes the link checks. Other imported instructions, including FILENAME, become ordinary text. A field without stored text can therefore disappear. Fields created by your application keep their instructions.
+A DOCX import keeps the stored text of fields. When writing DOCX, PAGE, NUMPAGES, SECTIONPAGES, DATE, TIME, SEQ, TOC and STYLEREF can still update. HYPERLINK can update when the target passes the link checks. Nested fields and fields spanning paragraphs become their stored text. REF and PAGEREF also become text because the reader does not recreate their bookmark targets. Other unsupported instructions, including FILENAME, become ordinary text. Notes omit pictures and keep the stored text of page fields. A field without stored text can therefore disappear. Fields created by your application keep their instructions.
 
-Pictures, page breaks, text boxes, ruby text, formulas and ODT page or date fields can split a paragraph into blocks. The surrounding text keeps its order. Paragraph formatting and list numbers may change at a split.
+Pictures, page breaks, text boxes, ruby text, formulas and ODT page or date fields can split a paragraph into blocks. The fragments keep the paragraph style, alignment, indentation and spacing. Only the first keeps the list number, bookmark and page break before the paragraph. A comment range can cross a picture or page break.
+
+Each top-level HTML list has its own counter, including when two lists share a format and start value. DOCX and ODT store identical picture bytes once. See [document limits](security.md#package-read-limits) for photo and long-document settings.
 
 - ODT imports text, tables and lists. It can flatten text frames and lose page styles, tracked changes and drawing positions.
 - HTML imports a subset of HTML and CSS. Scripts and layout rules do not run. Remote images are skipped unless the application supplies the bytes.

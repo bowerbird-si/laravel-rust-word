@@ -10,13 +10,34 @@ Only use the XML replacement methods with markup your application controls. The 
 
 ## Package read limits
 
-The default ceilings are 32 MiB for input, 32 MiB per expanded entry, 128 MiB of expanded data and 4,096 ZIP entries. Lower any of them for a particular read. Zero leaves the default in place.
+Readers and templates take the same `PackageLimits` options. Zero keeps the default. A positive value selects a limit up to the ceiling. Each format applies the limits relevant to it. Templates edit XML directly, so they do not build a document model. A smaller node limit also bounds model nodes.
 
 For example, `let limits = PackageLimits { input_bytes: 4 << 20, entries: 256, ..Default::default() };` sets a 4 MiB input budget and a 256-entry maximum. Pass it to `Template::open_with_limits`, `Document::from_docx_with_limits` or `Document::from_odt_with_limits`. The inner I/O error can be downcast to `LimitError`.
 
-The other ceilings are 128 nested elements or groups, 256 attributes per element, 100,000 relationships, 500,000 XML nodes, 150,000 imported document nodes, 32 MiB of text and copied data, 16 MiB per image, 32 million pixels per document and 128 MiB of serialized output. Repeated headers, notes and images count each time they appear. Each distinct image is decoded once. Formatting names in Word runs can have up to 255 characters. Smaller writer limits check the completed buffer before delivery. They do not cap process memory.
+| PackageLimits field | Default | Ceiling | Counts |
+| --- | ---: | ---: | --- |
+| `input_bytes` | 32 MiB | 128 MiB | Input stream |
+| `entry_bytes` | 32 MiB | 128 MiB | One expanded ZIP entry |
+| `expanded_bytes` | 128 MiB | 512 MiB | All expanded entries |
+| `entries` | 4,096 | 16,384 | ZIP entries |
+| `nodes` | 1,000,000 | 4,000,000 | XML nodes across parts, or HTML tree nodes |
+| `model_nodes` | 300,000 | 1,000,000 | Imported document objects and traversal work |
+| `text_bytes` | 32 MiB | 128 MiB | Text and copied metadata |
+| `relationships` | 100,000 | 400,000 | Package relationships |
+| `image_bytes` | 16 MiB | 64 MiB | One encoded picture |
+| `pixels` | 50 million | 100 million | One picture |
+| `document_pixels` | 250 million | 500 million | Distinct pictures in a document |
+| `depth` | 128 | 128 | Nested elements or groups |
+| `attributes` | 256 | 256 | Attributes per element |
+| `output_bytes` | 128 MiB | 128 MiB | Serialized output |
 
-Use `Format::read_with_limits` to limit stream input, `Picture::with_limits` for image construction and `Writer::limits` for delivery. To refuse declared external relationships, macros, controls, embedded packages, `altChunk` and DDE or INCLUDE fields, call `reject_active_content` before editing a template. This check cannot establish that an arbitrary upload is safe. Use `part` for inspection and reserve `replace_part` for trusted package data.
+A repeated header or note consumes the model budget on each import. Each image placement costs one node. Identical encoded pictures share the picture budget. Different ZIP entries still count towards archive expansion. The reader decodes one picture at a time and retains its encoded bytes. Word run formatting names have a separate 255-character limit.
+
+Page counts depend on the layout. A test document with 1,000 pages of edited paragraphs used about 442,000 XML elements. A table on every page took 1.76 million elements and a 39 MiB XML part. For that trusted file, we used `PackageLimits { entry_bytes: 64 << 20, nodes: 4_000_000, model_nodes: 1_000_000, ..Default::default() }`. Reading it peaked at about 538 MiB, roughly 306 MiB per million XML elements on a 64-bit machine. Text nodes also count against the node limit. Pictures, templates and serialization can change peak memory substantially.
+
+For untrusted uploads, cap the request size before reading it. Lower the limits to fit the expected document type. Use a worker with memory and time limits and restrict concurrent reads. Smaller output limits check the completed buffer before delivery and do not cap process memory.
+
+Use `Format::read_with_limits` to limit stream input, `Picture::with_limits` for image construction and `Writer::limits` for delivery. To refuse declared external relationships, macros, controls, embedded packages, `altChunk` and DDE, DDEAUTO, INCLUDE, INCLUDETEXT, INCLUDEPICTURE, LINK, IMPORT or DATABASE fields, call `reject_active_content` before editing a template. This check cannot establish that an arbitrary upload is safe. Use `part` for inspection and reserve `replace_part` for trusted package data.
 
 To restrict editing, choose an editing mode and call `Settings::set_editing_password`. An omitted salt generates 16 random bytes. Zero selects 100,000 iterations. The SHA-1 verifier exists for compatibility with Word. It provides no confidentiality.
 
