@@ -448,7 +448,7 @@ core = true
 id = "values"
 upstream = "Scalar, array and map substitutions, limits and line endings"
 status = "covered"
-tests = ["crates/laravel-rust-word/tests/template.rs::values", "crates/laravel-rust-word/tests/template.rs::sequential", "crates/laravel-rust-word/tests/template.rs::parallel_values", "crates/laravel-rust-word/tests/transform.rs::finite_and_transform"]
+tests = ["crates/laravel-rust-word/tests/template.rs::values", "crates/laravel-rust-word/tests/template.rs::single_pass", "crates/laravel-rust-word/tests/template.rs::parallel_values", "crates/laravel-rust-word/tests/transform.rs::finite_and_transform"]
 core = true
 
 [[ability]]
