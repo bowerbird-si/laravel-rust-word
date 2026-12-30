@@ -1065,3 +1065,10 @@ upstream = "Chart titles containing the single digit zero"
 status = "diverged"
 reason = "Writes more than PHP. Keep an explicit zero as the chart title."
 core = false
+
+[[ability]]
+id = "odt-picture-description"
+upstream = "OpenDocument image descriptions"
+status = "diverged"
+reason = "Writes more than PHP. Preserve the alternative text as svg:desc on the image frame and restore it on import."
+core = false

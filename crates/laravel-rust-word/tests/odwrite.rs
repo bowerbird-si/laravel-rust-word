@@ -37,3 +37,18 @@ fn odt_content() -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn picture_description() -> std::io::Result<()> {
+    let mut pic = laravel_rust_word::Picture::new(
+        include_bytes!("../../../conformance/assets/tile.png"),
+        Default::default(),
+    )?;
+    pic.alt = "Blue & <green>".into();
+    let mut d = Document::default();
+    d.section().paragraph().picture = Some(pic);
+    let doc = Document::from_odt(&d.odt()?)?;
+    let p = &doc.sections[0].paragraphs[0];
+    assert!(p.runs.is_empty() && p.picture.as_ref().is_some_and(|pic| pic.alt == "Blue & <green>"));
+    Ok(())
+}

@@ -111,7 +111,13 @@ impl<'a> Odf<'a> {
             i
         };
         let (w, h) = p.dimensions();
-        self.body.push_str(&format!(r#"<text:p text:style-name="IM{id}"><draw:frame draw:style-name="fr{id}" draw:z-index="{id}" svg:height="{}cm" svg:width="{}cm" text:anchor-type="as-char"><draw:image xlink:href="Pictures/section_image{id}.{}" xlink:actuate="onLoad" xlink:show="embed" xlink:type="simple"/></draw:frame></text:p>"#,cm(h),cm(w),p.kind));
+        self.body.push_str(&format!(r#"<text:p text:style-name="IM{id}"><draw:frame draw:style-name="fr{id}" draw:z-index="{id}" svg:height="{}cm" svg:width="{}cm" text:anchor-type="as-char"><draw:image xlink:href="Pictures/section_image{id}.{}" xlink:actuate="onLoad" xlink:show="embed" xlink:type="simple"/>"#,cm(h),cm(w),p.kind));
+        if !p.alt.is_empty() {
+            self.body.push_str("<svg:desc>");
+            literal(&mut self.body, &p.alt)?;
+            self.body.push_str("</svg:desc>");
+        }
+        self.body.push_str("</draw:frame></text:p>");
         Ok(())
     }
     fn runs(&mut self, runs: &[Run], cell: bool, depth: usize) -> io::Result<()> {

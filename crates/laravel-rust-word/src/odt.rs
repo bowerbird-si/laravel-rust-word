@@ -309,8 +309,22 @@ impl OdReader<'_> {
                 od_math(parse(b)?.root_element(), p);
             }
         }
+        let mut description = None;
         for c in n.children() {
+            if n.has_tag_name((DRAW, "frame"))
+                && c.has_tag_name(("urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0", "desc"))
+            {
+                description = c.text();
+                continue;
+            }
             self.inline(c, p, font, target)?;
+        }
+        if let Some(alt) = description {
+            if let Some(pic) = &mut p.picture {
+                pic.alt = alt.into();
+            } else {
+                p.push(alt, font.clone());
+            }
         }
         Ok(())
     }
