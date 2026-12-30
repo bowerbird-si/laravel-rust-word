@@ -1079,3 +1079,10 @@ upstream = "HTML list output"
 status = "diverged"
 reason = "Writes more than PHP. Keep list levels, item grouping and numeric markers in ordered and unordered lists."
 core = false
+
+[[ability]]
+id = "rtf-real-list"
+upstream = "RTF list output"
+status = "diverged"
+reason = "Writes more than PHP. Keep list levels, counters and bullet markers using RTF list and override tables."
+core = false

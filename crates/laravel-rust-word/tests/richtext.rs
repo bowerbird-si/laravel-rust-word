@@ -37,3 +37,20 @@ fn rich_content() -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn list_markers() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("Item").list = Some(laravel_rust_word::ListItem {
+        preset: 9,
+        level: 1,
+        ..Default::default()
+    });
+    let x = d.rtf()?;
+    assert!(
+        x.contains(r"\listtable")
+            && x.contains(r"\listoverride\listid10\listoverridecount0\ls10")
+            && x.contains(r"\ls10\ilvl1 {Item}\par")
+    );
+    Ok(())
+}

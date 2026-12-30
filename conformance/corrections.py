@@ -881,6 +881,26 @@ def rtf_writer(case,want):
                         depth+=(t=="{")-(t=="}")
                         if depth==0 and t==r"\par":
                             break
+    # Locate unchanged literal groups in document order, after restoring
+    # omitted boxes and nested tables. Only add the list controls around them.
+    def items(ns):
+        for n in ns:
+            if n[0] in ("ListItem","Title"):
+                yield n
+            if len(n)>2:
+                yield from items(n[2])
+    pos=0
+    for kind,a,*_ in items(case.get("nodes",[])):
+        group=["{",*literal(a[0]),"}",r"\par"]
+        at=next((i for i in range(pos,len(tokens)) if tokens[i:i+len(group)]==group),None)
+        if at is None:
+            continue
+        pos=at+len(group)
+        if kind=="ListItem":
+            preset=a[3].get("listType",0) if len(a)>3 else 0
+            tokens[at:pos]=["{",r"\ls"+str(preset+1),r"\ilvl"+str(a[1]),*group,"}"]
+            rules.add("rtf-real-list")
+            pos+=4
     return sorted(rules)
 
 

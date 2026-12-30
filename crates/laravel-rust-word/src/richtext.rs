@@ -3,7 +3,9 @@ use crate::{
     docx::{MAX, invalid},
 };
 use std::{fmt::Write, io};
-struct RichWriter {
+struct RichWriter<'a> {
+    numbers: &'a [crate::Numbering],
+    used: std::collections::BTreeSet<usize>,
     body: String,
     fonts: Vec<String>,
     colors: Vec<String>,
@@ -45,6 +47,8 @@ impl Document {
     /// Serialize RTF with signed UTF-16 code units, e.g. `doc.rtf()?`.
     pub fn rtf(&self) -> io::Result<String> {
         let mut w = RichWriter {
+            numbers: &self.numbering,
+            used: Default::default(),
             fonts: vec!["Arial".into()],
             colors: vec![String::new()],
             reset: true,
@@ -103,6 +107,7 @@ impl Document {
         out.push_str(r"}\deflang1036\fs20{\info{\title ");
         text(&mut out, &self.properties.title)?;
         out.push_str("}}");
+        w.list_table(&mut out)?;
         if out.len() + w.body.len() + 1 > MAX {
             return Err(invalid("RTF output limit"));
         }
@@ -111,7 +116,7 @@ impl Document {
         Ok(out)
     }
 }
-impl RichWriter {
+impl RichWriter<'_> {
     fn picture(&mut self, p: &Picture) -> io::Result<()> {
         let (w, h) = p.dimensions();
         if !(0.0..1e6).contains(&w) || !(0.0..1e6).contains(&h) || self.body.len() + 2 * p.bytes().len() > MAX
@@ -263,6 +268,9 @@ impl RichWriter {
                 self.body.push('}');
                 continue;
             }
+            if let Some(item) = &p.list {
+                self.list_start(item)?;
+            }
             let x = &mut self.body;
             if !p.bookmark.is_empty() {
                 continue;
@@ -334,7 +342,79 @@ impl RichWriter {
                 }
             }
             self.body.push_str(r"\par");
+            if p.list.is_some() {
+                self.body.push('}');
+            }
         }
+        Ok(())
+    }
+}
+
+impl RichWriter<'_> {
+    fn list_start(&mut self, item: &crate::ListItem) -> io::Result<()> {
+        if item.level > 8 || item.preset > 9 {
+            return Err(invalid("invalid list options"));
+        }
+        let id = if item.name.is_empty() {
+            usize::from(item.preset) + 1
+        } else {
+            11 + self
+                .numbers
+                .iter()
+                .position(|v| v.name == item.name)
+                .ok_or_else(|| invalid("missing numbering style"))?
+        };
+        self.used.insert(id);
+        self.body.push_str(&format!(r"{{\ls{id}\ilvl{} ", item.level));
+        Ok(())
+    }
+    fn list_table(&self, out: &mut String) -> io::Result<()> {
+        if self.used.is_empty() {
+            return Ok(());
+        }
+        out.push_str(r"{\*\listtable");
+        let mut overrides = String::from(r"{\*\listoverridetable");
+        for &id in &self.used {
+            if out.len() > MAX {
+                return Err(invalid("RTF output limit"));
+            }
+            let preset;
+            let levels = if id <= 10 {
+                preset = crate::numbering::preset((id - 1) as u8);
+                &preset.levels
+            } else {
+                &self.numbers[id - 11].levels
+            };
+            out.push_str(&format!(r"{{\list\listtemplateid{id}\listhybrid"));
+            for i in 0..9 {
+                let level = levels.get(i);
+                let code = match level.map(|v| v.format.as_str()) {
+                    None | Some("bullet") => 23,
+                    Some("upperRoman") => 1,
+                    Some("lowerRoman") => 2,
+                    Some("upperLetter") => 3,
+                    Some("lowerLetter") => 4,
+                    _ => 0,
+                };
+                let start = level.and_then(|v| v.start).unwrap_or(1);
+                out.push_str(&format!(
+                    r"{{\listlevel\levelnfc{code}\leveljc0\levelfollow0\levelstartat{start}"
+                ));
+                if code == 23 {
+                    out.push_str(r"{\leveltext\'01\u8226?;}{\levelnumbers;}");
+                } else {
+                    out.push_str(&format!(r"{{\leveltext\'02\'{i:02x}.;}}{{\levelnumbers\'01;}}"));
+                }
+                out.push_str(&format!(r"\fi-360\li{}}}", 720 * (i + 1)));
+            }
+            out.push_str(&format!(r"\listid{id}}}"));
+            overrides.push_str(&format!(
+                r"{{\listoverride\listid{id}\listoverridecount0\ls{id}}}"
+            ));
+        }
+        out.push('}');
+        out.push_str(&overrides);
+        out.push('}');
         Ok(())
     }
 }
