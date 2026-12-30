@@ -365,3 +365,220 @@ fn field_after_break() -> std::io::Result<()> {
     assert_eq!(out.matches("STORED").count(), 1);
     Ok(())
 }
+
+#[test]
+fn parsed_html_limits() -> std::io::Result<()> {
+    for (wrap, item) in [
+        ("ol", "<li>a"),
+        ("div", "<p>b"),
+        ("table", "<tr><td>a<td>b"),
+        ("select", "<option>a"),
+        ("dl", "<dt>a<dd>b"),
+        ("textarea", "<div>"),
+        ("script", "<div>"),
+    ] {
+        Document::from_html(&format!("<{wrap}>{}</{wrap}>", item.repeat(200)))?.docx()?;
+    }
+    let long = "a / ".repeat(6000);
+    Document::from_html(&format!("<p title='{long}'>text<!--{long}-->"))?;
+    let limits = PackageLimits::default().effective();
+    let mut seed = 17u32;
+    let pieces = [
+        "<div/>",
+        "</x>",
+        "<p q=v' a=b>",
+        "<li x='1'y='2'>",
+        "<!--a--!>",
+        "<table>",
+        "<tr><td>",
+        "<script><div></script>",
+        "<textarea><b></textarea>",
+        "<![CDATA[>",
+        "<b>",
+        "</b>",
+        "<br>",
+        "<i/a/b/c/d>",
+        "</p>",
+        "<div x\" a b>",
+        "é",
+    ];
+    for _ in 0..1000 {
+        let mut html = String::new();
+        for _ in 0..24 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            html.push_str(pieces[seed as usize % pieces.len()]);
+        }
+        let reference = scraper::Html::parse_document(&html);
+        let actual = crate::html::bounded(&html, limits)?;
+        assert_eq!(actual.html(), reference.html());
+        let elements = reference.tree.nodes().filter_map(scraper::ElementRef::wrap);
+        let depth = elements.clone().map(|n| n.ancestors().count()).max().unwrap();
+        let attrs = elements.map(|n| n.value().attrs().count()).max().unwrap();
+        if attrs > 1 {
+            assert!(
+                crate::html::bounded(
+                    &html,
+                    PackageLimits {
+                        attributes: attrs - 1,
+                        ..limits
+                    }
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            crate::html::bounded(
+                &html,
+                PackageLimits {
+                    depth: depth - 1,
+                    ..limits
+                }
+            )
+            .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn fragmented_ranges() -> std::io::Result<()> {
+    for name in ["sp_comment", "sp_nested", "sp_toc", "sp_fmt"] {
+        let d = Document::from_docx(&std::fs::read(format!("tests/data/{name}.docx"))?)?;
+        let parts = unpack(&d.docx()?, Default::default())?;
+        let xml = String::from_utf8_lossy(&parts["word/document.xml"]);
+        assert!(!xml.contains("instrText"));
+        match name {
+            "sp_comment" => {
+                let (_, tail) = xml.split_once("<w:commentRangeStart").unwrap();
+                let (range, _) = tail.split_once("<w:commentRangeEnd").unwrap();
+                assert!(range.contains("AAA") && range.contains("<w:pict") && range.contains("BBB"));
+            }
+            "sp_nested" => assert!(xml.contains("YRES") && !xml.contains(">3<")),
+            "sp_toc" => assert!(["ENTRYA", "ENTRYB", ">4<", ">5<"].iter().all(|v| xml.contains(v))),
+            _ => {
+                assert_eq!(xml.matches("Quote").count(), 3);
+                assert_eq!(xml.matches("center").count(), 3);
+            }
+        }
+    }
+    Ok(())
+}
+#[test]
+fn list_instances() -> std::io::Result<()> {
+    let d =
+        Document::from_html("<ol><li>a<li>b</ol><ol><li>c</ol><ol start=5><li>d</ol><ol start=5><li>e</ol>")?;
+    assert_eq!(d.numbering.len(), 2);
+    let parts = unpack(&d.docx()?, Default::default())?;
+    let numbering = String::from_utf8_lossy(&parts["word/numbering.xml"]);
+    assert_eq!(numbering.matches("<w:startOverride").count(), 4);
+    let parts = unpack(&d.odt()?, Default::default())?;
+    let od = String::from_utf8_lossy(&parts["content.xml"]);
+    assert_eq!(od.matches("<text:list ").count(), 4);
+    assert_eq!(d.html()?.matches("<ol").count(), 4);
+    Ok(())
+}
+
+#[test]
+fn parsed_xml_limits() -> std::io::Result<()> {
+    let mut seed = 987u32;
+    for _ in 0..1000 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let width = (seed % 15 + 2) as usize;
+        let depth = ((seed >> 8) % 10 + 2) as usize;
+        let mut xml = String::from("<?xml version='1.0'?><!--<ignored/>-->");
+        for level in 0..depth {
+            xml.push_str("<node");
+            for i in 0..width {
+                let q = if (level + i) % 2 == 0 { '\'' } else { '"' };
+                xml.push_str(&format!("\na{i} = {q}x &amp; >{q}"));
+            }
+            xml.push('>');
+        }
+        xml.push_str("<![CDATA[<a b='c'/>]]>");
+        xml.push_str(&"</node>".repeat(depth));
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let els = doc.descendants().filter(|n| n.is_element());
+        let attrs = els.clone().map(|n| n.attributes().len()).max().unwrap();
+        let height = els.map(|n| n.ancestors().count() - 1).max().unwrap();
+        let limits = PackageLimits {
+            attributes: attrs,
+            depth: height,
+            ..Default::default()
+        }
+        .effective();
+        crate::limits::preflight(&xml, limits, false)?;
+        assert!(
+            crate::limits::preflight(
+                &xml,
+                PackageLimits {
+                    attributes: attrs - 1,
+                    ..limits
+                },
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            crate::limits::preflight(
+                &xml,
+                PackageLimits {
+                    depth: height - 1,
+                    ..limits
+                },
+                false
+            )
+            .is_err()
+        );
+    }
+    Ok(())
+}
+#[test]
+fn appended_lists() -> std::io::Result<()> {
+    let mut d = Document::from_html("<ol><li>A</ol>")?;
+    crate::HtmlImport::default().append(&mut d, 0, "<ol><li>B</ol><ol start=5><li>C</ol>")?;
+    assert_eq!(d.numbering.len(), 2);
+    let parts = unpack(&d.docx()?, Default::default())?;
+    let numbering = String::from_utf8_lossy(&parts["word/numbering.xml"]);
+    assert_eq!(numbering.matches("<w:num ").count(), 3);
+    assert_eq!(numbering.matches("<w:startOverride").count(), 3);
+    Ok(())
+}
+#[test]
+fn picture_budgets() -> std::io::Result<()> {
+    let b = include_bytes!("../tests/data/inline/picture.docx");
+    let limits = PackageLimits {
+        document_pixels: 64,
+        ..Default::default()
+    };
+    Document::from_docx_with_limits(b, limits)?;
+    let mut parts = unpack(b, Default::default())?;
+    let pic = parts
+        .iter()
+        .find(|(k, _)| k.starts_with("word/media/"))
+        .unwrap()
+        .1
+        .clone();
+    parts.insert("word/media/copy.png".into(), pic);
+    crate::Template::open_with_limits(&pack(&parts)?, limits)?;
+    parts.insert(
+        "word/media/tile.png".into(),
+        include_bytes!("../../../conformance/assets/tile.png").to_vec(),
+    );
+    let failure = crate::Template::open_with_limits(&pack(&parts)?, limits)
+        .err()
+        .unwrap();
+    let limit = failure
+        .get_ref()
+        .unwrap()
+        .downcast_ref::<crate::LimitError>()
+        .unwrap();
+    assert_eq!((limit.resource, limit.threshold), ("document pixels", 64));
+    let max = PackageLimits {
+        nodes: usize::MAX,
+        model_nodes: usize::MAX,
+        ..Default::default()
+    }
+    .effective();
+    assert_eq!((max.nodes, max.model_nodes), (4_000_000, 1_000_000));
+    Ok(())
+}
