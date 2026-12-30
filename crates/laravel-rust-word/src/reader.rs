@@ -329,18 +329,36 @@ impl<'a> Input<'a> {
                     || child(n, "bookmarkStart").is_none()
                         && child(n, "pPr").and_then(|pr| child(pr, "sectPr")).is_none()
                 {
+                    // Most cells contain a single paragraph. Avoid the four
+                    // Paragraph slots Vec would allocate on the first push.
+                    if out.is_empty() {
+                        out.reserve_exact(1);
+                    }
                     p.append_to(out, &mut self.budget)?;
                 }
             }
             "tbl" => {
                 let mut table = Table::default();
+                let mut blanks = Vec::new();
                 for tr in children(n).into_iter().filter(|v| v.has_tag_name((WORDNS, "tr"))) {
-                    let mut cells = Vec::new();
-                    for tc in children(tr)
-                        .into_iter()
-                        .filter(|v| v.has_tag_name((WORDNS, "tc")))
-                    {
+                    let mut nodes = children(tr);
+                    nodes.retain(|v| v.has_tag_name((WORDNS, "tc")));
+                    let mut cells = Vec::with_capacity(nodes.len());
+                    for tc in nodes {
                         let prop = |key: &str| child(tc, "tcPr").and_then(|p| child(p, key));
+                        // Charge a lone empty paragraph in document order, but
+                        // defer allocating it and its format until the table fits.
+                        let content = if let Some(p) = tc.first_child()
+                            && p.has_tag_name((WORDNS, "p"))
+                            && p.next_sibling().is_none()
+                            && !p.has_children()
+                        {
+                            self.budget.charge(1, 0)?;
+                            blanks.push((table.rows.len(), cells.len()));
+                            Vec::new()
+                        } else {
+                            self.blocks(tc, refs)?
+                        };
                         cells.push(Cell {
                             width: prop("tcW")
                                 .and_then(|n| value(n, "w").parse().ok())
@@ -350,11 +368,14 @@ impl<'a> Input<'a> {
                                 .unwrap_or_default(),
                             merge: prop("vMerge")
                                 .map(|n| n.attribute((WORDNS, "val")).unwrap_or("continue").to_owned()),
-                            content: self.blocks(tc, refs)?,
+                            content,
                             ..Default::default()
                         });
                     }
                     table.rows.push(cells);
+                }
+                for (row, col) in blanks {
+                    table.rows[row][col].content = vec![Paragraph::default()];
                 }
                 out.push(Paragraph {
                     table: Some(Box::new(table)),

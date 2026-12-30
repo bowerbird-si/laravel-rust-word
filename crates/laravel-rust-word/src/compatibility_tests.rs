@@ -582,3 +582,45 @@ fn picture_budgets() -> std::io::Result<()> {
     assert_eq!((max.nodes, max.model_nodes), (4_000_000, 1_000_000));
     Ok(())
 }
+
+#[test]
+fn table_cell_paragraphs_and_model_limit() -> std::io::Result<()> {
+    let mut parts = unpack(
+        include_bytes!("../tests/data/inline/field.docx"),
+        Default::default(),
+    )?;
+    let xml = r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body><w:tbl>
+            <w:tr><w:tc/><w:tc><w:p/></w:tc><w:tc><w:p/><w:p/></w:tc></w:tr>
+            <w:tr><w:tc><w:p/></w:tc><w:tc><w:p><w:r><w:t>Last</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl></w:body></w:document>"#;
+    parts.insert("word/document.xml".into(), xml.as_bytes().to_vec());
+    let bytes = pack(&parts)?;
+    // One story, one table, five paragraphs and one text node.
+    let read = |model_nodes| {
+        Document::from_docx_with_limits(
+            &bytes,
+            PackageLimits {
+                model_nodes,
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(read(7).unwrap_err().to_string(), "model nodes limit (7)");
+    let doc = read(8)?;
+    let rows = &doc.sections[0].paragraphs[0].table.as_ref().unwrap().rows;
+    assert!(rows[0][0].content.is_empty());
+    assert_eq!(rows[0][1].content.len(), 1);
+    assert_eq!(rows[0][2].content.len(), 2);
+    assert_eq!(rows[1][0].content.len(), 1);
+    assert_eq!(rows[1][1].content[0].runs[0].text, "Last");
+    for row in rows {
+        assert_eq!(row.capacity(), row.len());
+        for cell in row {
+            if cell.content.len() == 1 {
+                assert_eq!(cell.content.capacity(), 1);
+            }
+        }
+    }
+    Ok(())
+}
