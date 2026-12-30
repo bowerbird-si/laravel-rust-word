@@ -898,7 +898,7 @@ fn observe(v: &V) -> io::Result<V> {
             };
             meta["inspect"] = json!({"Settings.Zoom":zoom,"DocInfo.Title":doc.properties.title,"DocInfo.Creator":doc.properties.creator,"DocInfo.Subject":doc.properties.subject});
         }
-        if v["read"] == "Word2007" || v["read"] == "HTML" || v["read"] == "ODText" {
+        if v["read"] == "Word2007" || v["read"] == "HTML" || v["read"] == "ODText" || v["read"] == "RTF" {
             meta["structure"] = json!(observed_sections(&doc));
             return Ok(meta);
         }
@@ -956,7 +956,8 @@ fn observed_runs(runs: &[laravel_rust_word::Run]) -> Vec<V> {
                 r.line_break,
                 link,
                 edit,
-                note
+                note,
+                f.strike
             ])
         })
         .collect()

@@ -273,6 +273,7 @@ impl RichWriter {
                 continue;
             }
             if p.text_break {
+                self.reset = true;
                 x.push_str(r"\pard");
             } else if let Some(pic) = &p.picture {
                 self.picture(pic)?;

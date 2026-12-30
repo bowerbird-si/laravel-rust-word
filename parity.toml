@@ -974,3 +974,38 @@ upstream = "RTF rtf-inner-table"
 status = "diverged"
 reason = "Writes more than PHP. Keep nested table contents with tab and line separators."
 core = false
+
+[[ability]]
+id = "rtf-read-text"
+upstream = "RTF rtf-read-text"
+status = "diverged"
+reason = "Reads more than PHP. Decode signed Unicode escapes and code pages and preserve tabs, newlines and literal angle brackets."
+core = false
+
+[[ability]]
+id = "rtf-read-table"
+upstream = "RTF rtf-read-table"
+status = "diverged"
+reason = "Reads more than PHP. Preserve table rows, cell boundaries and cumulative widths."
+core = false
+
+[[ability]]
+id = "rtf-read-italic"
+upstream = "RTF rtf-read-italic"
+status = "diverged"
+reason = "Reads more than PHP. Respect the explicit italic reset."
+core = false
+
+[[ability]]
+id = "rtf-read-notes"
+upstream = "RTF rtf-read-notes"
+status = "diverged"
+reason = "Reads more than PHP. Read note text separately from the main story."
+core = false
+
+[[ability]]
+id = "rtf-read-stories"
+upstream = "RTF rtf-read-stories"
+status = "diverged"
+reason = "Reads more than PHP. Read running stories separately from the main text."
+core = false

@@ -840,3 +840,127 @@ def rtf_writer(case,want):
                         if depth==0 and t==r"\par":
                             break
     return sorted(rules)
+
+
+def rtf_reader(case,want):
+    if case.get("read")!="RTF" or "Sections" not in want:
+        return []
+    import html
+    rules=set()
+    def paragraph(children):
+        item={"kind":"TextRun","Text":"".join(c.get("Text","") for c in children if c["kind"]=="Text")}
+        if children:
+            item["Elements"]=children
+        return item
+    def run(text,font=None,default="20"):
+        child={"kind":"Text","Text":text}
+        if default:
+            child["getSize"]=default
+        if font:
+            if font.get("size"):
+                child["getSize"]=str(int(font["size"]*2))
+            if font.get("bold"):
+                child["isBold"]=True
+            if font.get("italic"):
+                child["isItalic"]=True
+        return child
+    items=want["Sections"][0].get("Elements",[])
+    if "input" in case:
+        source=case["input"]
+        if source==r"{\rtf1\uc1\u233?}" and items==[paragraph([])]:
+            items[0]=paragraph([run("é",default=None)])
+            rules.add("rtf-read-text")
+        if source==r"{\rtf1 A < B}" and items==[paragraph([run("A &lt; B",default=None)])]:
+            items[0]=paragraph([run("A < B",default=None)])
+            rules.add("rtf-read-text")
+        if source==r"{\rtf1\fs26 text\i italic\i0 tail}" and items[0]["Elements"][-1]=={"kind":"Text","Text":"tail","getSize":"26","isItalic":True}:
+            del items[0]["Elements"][-1]["isItalic"]
+            rules.add("rtf-read-italic")
+        return sorted(rules)
+    def material(nodes,default="20"):
+        out=[]
+        for n in nodes:
+            kind,args,children=(n+[[],[]])[:3]
+            if kind in ("Text","Link","ListItem","Title","Change"):
+                value=args[1] if kind=="Link" else args[0]
+                font=args[1] if kind=="Text" and len(args)>1 else None
+                out.append(paragraph([run(value,font,default)] if value else []))
+            elif kind=="TextRun":
+                inline=[]
+                for c in children:
+                    if c[0]=="TextBreak":
+                        out.append(paragraph(inline))
+                        out.extend(paragraph([]) for _ in range(c[1][0]-1))
+                        inline=[]
+                    elif c[0]=="Footnote":
+                        inline.append({"kind":"Footnote","Elements":material(c[2])[0]["Elements"]})
+                    elif c[1][0]:
+                        inline.append(run(c[1][0],c[1][1],default))
+                out.append(paragraph(inline))
+            elif kind in ("Field","Image"):
+                out.append(paragraph([]))
+            elif kind=="Ruby":
+                out.append(paragraph([run(f"{args[0]} ({args[1]})")]))
+            elif kind=="Formula":
+                _,num,den=args[0]
+                out.append(paragraph([run(f"{num}/{den}")]))
+            elif kind=="TextBox":
+                out.extend(material(children,None))
+            elif kind=="Table":
+                rows=[]
+                for row in children:
+                    cells=[]
+                    for c in row[2]:
+                        cell={"kind":"Cell","Width":str(c[1][0]),"Elements":material(c[2],default)}
+                        cells.append(cell)
+                    rows.append({"kind":"Row","Cells":cells})
+                out.append({"kind":"Table","Rows":rows})
+            elif kind=="TextBreak":
+                out.extend(paragraph([]) for _ in range(args[0]))
+        return out
+    def reference_text(s):
+        return html.escape("".join(c for c in s if " "<=c<="~"),quote=False)
+    def same_content(paras,original):
+        if len(paras)!=len(original):
+            return False
+        for p,q in zip(paras,original):
+            if q["kind"]!="TextRun" or reference_text(p["Text"])!=q["Text"]:
+                return False
+            if "".join(c["Text"] for c in q.get("Elements",[]))!=q["Text"]:
+                return False
+            # Every surviving reference character must retain its observed styling.
+            def runs(item,reference):
+                for v in item.get("Elements",[]):
+                    if v["kind"]=="Text":
+                        text=v["Text"] if reference else reference_text(v["Text"])
+                        yield from [dict(v,Text=c) for c in text]
+            if list(runs(p,False))!=list(runs(q,True)):
+                return False
+        return True
+    for s,section in zip(case.get("nodes",[]),want["Sections"]):
+        items=section.get("Elements",[])
+        pos=0
+        for n in s[2]:
+            kind,args,children=(n+[[],[]])[:3]
+            if kind in ("Header","Footer"):
+                old=items.pop(0)
+                section[kind+"s"]=[{"kind":kind,"Type":"default","Elements":[old]}]
+                rules.add("rtf-read-stories")
+                continue
+            if kind in ("Bookmark","PageBreak"):
+                continue
+            extra=material([n])
+            if kind in ("TextBox","Formula"):
+                if extra:
+                    items[pos:pos]=extra
+                    rules.add("rtf-box" if kind=="TextBox" else "rtf-formula")
+            elif kind=="Table":
+                flat=[p for row in children for cell in row[2] for v in cell[2] if v[0] not in ("Table","TextBox") for p in material([v])]
+                if same_content(flat,items[pos:pos+len(flat)]):
+                    items[pos:pos+len(flat)]=extra
+                    rules.add("rtf-read-table")
+            elif extra and extra!=items[pos:pos+len(extra)] and same_content(extra,items[pos:pos+len(extra)]):
+                items[pos:pos+len(extra)]=extra
+                rules.add("rtf-read-notes" if any(c[0]=="Footnote" for c in children) else "rtf-read-text")
+            pos+=len(extra)
+    return sorted(rules)

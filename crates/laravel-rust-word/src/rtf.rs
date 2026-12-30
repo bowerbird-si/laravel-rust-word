@@ -3,7 +3,17 @@ use std::io;
 impl Document {
     /// Import RTF groups, e.g. `Document::from_rtf(bytes)?`.
     pub fn from_rtf(bytes: &[u8]) -> io::Result<Self> {
-        if bytes.len() > 32 << 20 || !bytes.starts_with(br"{\rtf1") {
+        if bytes.len() > 32 << 20 {
+            return Err(invalid("RTF input limit"));
+        }
+        if !bytes.starts_with(br"{\rtf1") {
+            if let Ok(v) = std::str::from_utf8(bytes)
+                && !v.contains(['{', '}', '\\', '\0'])
+            {
+                let mut d = Document::default();
+                d.section().text(v);
+                return Ok(d);
+            }
             return Err(invalid("invalid RTF"));
         }
         let mut reader = Reader::default();
@@ -76,6 +86,8 @@ impl Reader {
     fn read(&mut self, b: &[u8]) -> io::Result<()> {
         let mut i = 0;
         let mut stack = Vec::new();
+        let mut row: Option<RtfRow> = None;
+        let mut story: Option<RtfStory> = None;
         while i < b.len() {
             if self.nodes >= 1_000_000 {
                 return Err(invalid("RTF node limit"));
@@ -100,6 +112,19 @@ impl Reader {
                 b'}' => {
                     self.flush()?;
                     self.fallback = 0;
+                    if story.as_ref().is_some_and(|s| s.depth == stack.len())
+                        && let Some(s) = story.take()
+                    {
+                        if row.is_some() {
+                            return Err(invalid("unfinished RTF row"));
+                        }
+                        s.end(
+                            self.doc
+                                .sections
+                                .last_mut()
+                                .ok_or_else(|| invalid("missing story"))?,
+                        )?;
+                    }
                     self.state = stack.pop().ok_or_else(|| invalid("unmatched RTF group"))?
                 }
                 b'\r' | b'\n' => {}
@@ -162,10 +187,100 @@ impl Reader {
                             }
                             match word {
                                 b"fonttbl" | b"colortbl" | b"stylesheet" | b"info" | b"pict" | b"object"
-                                | b"fldinst" | b"generator" | b"header" | b"footer" | b"listtable"
-                                | b"listoverridetable" | b"datastore" | b"xmlnstbl" => {
+                                | b"fldinst" | b"generator" | b"listtable" | b"listoverridetable"
+                                | b"datastore" | b"xmlnstbl" => {
                                     self.flush()?;
                                     self.state.skip = true
+                                }
+                                b"header" | b"footer" | b"headerf" | b"footerf" | b"headerl" | b"footerl"
+                                | b"footnote" => {
+                                    if story.is_some() || row.is_some() {
+                                        return Err(invalid("nested RTF story"));
+                                    }
+                                    self.flush()?;
+                                    let s = self
+                                        .doc
+                                        .sections
+                                        .last_mut()
+                                        .ok_or_else(|| invalid("missing RTF section"))?;
+                                    story = Some(RtfStory {
+                                        kind: String::from_utf8_lossy(word).into_owned(),
+                                        depth: stack.len(),
+                                        start: s.paragraphs.len(),
+                                    });
+                                    s.paragraph();
+                                    self.nodes += 1;
+                                }
+                                b"trowd" => {
+                                    self.flush()?;
+                                    if row.is_some() {
+                                        return Err(invalid("nested RTF table"));
+                                    }
+                                    let s = self
+                                        .doc
+                                        .sections
+                                        .last_mut()
+                                        .ok_or_else(|| invalid("missing RTF section"))?;
+                                    if s.paragraphs.last().is_none_or(|p| !p.runs.is_empty()) {
+                                        s.paragraph();
+                                    }
+                                    row = Some(RtfRow {
+                                        start: s.paragraphs.len() - 1,
+                                        ..Default::default()
+                                    });
+                                    self.nodes += 1;
+                                }
+                                b"cellx" => {
+                                    if let Some(row) = &mut row {
+                                        if n < 0 || row.widths.len() > 65535 {
+                                            return Err(invalid("RTF row width"));
+                                        }
+                                        let right = n as u32;
+                                        row.widths.push(right.saturating_sub(row.right));
+                                        row.right = right;
+                                        self.nodes += 1;
+                                    }
+                                }
+                                b"cell" => {
+                                    self.flush()?;
+                                    if let Some(row) = &mut row {
+                                        row.cell(
+                                            self.doc
+                                                .sections
+                                                .last_mut()
+                                                .ok_or_else(|| invalid("missing RTF section"))?,
+                                        )?;
+                                        self.nodes += 1;
+                                    } else {
+                                        self.emit(9);
+                                    }
+                                }
+                                b"row" => {
+                                    self.flush()?;
+                                    let s = self
+                                        .doc
+                                        .sections
+                                        .last_mut()
+                                        .ok_or_else(|| invalid("missing RTF section"))?;
+                                    if let Some(row) = row.take() {
+                                        row.finish(s)?;
+                                    } else {
+                                        s.paragraph();
+                                    }
+                                    self.nodes += 1;
+                                }
+                                b"qc" | b"sa" => {
+                                    let p = self
+                                        .doc
+                                        .sections
+                                        .last_mut()
+                                        .and_then(|s| s.paragraphs.last_mut())
+                                        .ok_or_else(|| invalid("missing RTF paragraph"))?;
+                                    if word == b"qc" {
+                                        p.format.alignment = "center".into();
+                                    } else {
+                                        p.format.after = Some(n);
+                                    }
                                 }
                                 b"ansicpg" => {
                                     if !(1250..=1258).contains(&n) {
@@ -190,10 +305,13 @@ impl Reader {
                                     self.fallback = self.state.uc
                                 }
                                 b"line" => self.emit(10),
-                                b"tab" | b"cell" => self.emit(9),
-                                b"par" | b"row" | b"sect" => {
+                                b"tab" => self.emit(9),
+                                b"par" | b"sect" => {
                                     self.flush()?;
                                     if word == b"sect" {
+                                        if story.is_some() || row.is_some() {
+                                            return Err(invalid("unfinished RTF story"));
+                                        }
                                         self.doc.section();
                                     }
                                     self.doc
@@ -224,8 +342,97 @@ impl Reader {
                 _ => self.byte(c),
             }
         }
-        if !stack.is_empty() {
+        if !stack.is_empty() || row.is_some() || story.is_some() {
             return Err(invalid("unclosed RTF group"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct RtfRow {
+    start: usize,
+    widths: Vec<u32>,
+    right: u32,
+    cells: Vec<crate::Cell>,
+}
+impl RtfRow {
+    fn cell(&mut self, s: &mut crate::Section) -> io::Result<()> {
+        if self.start > s.paragraphs.len() || self.cells.len() > 65535 {
+            return Err(invalid("RTF cell limit"));
+        }
+        let mut content = s.paragraphs.split_off(self.start);
+        if content.len() > 1 && content.last().is_some_and(|p| p.runs.is_empty()) {
+            content.pop();
+        }
+        self.cells.push(crate::Cell {
+            content,
+            width: self.widths.get(self.cells.len()).copied().unwrap_or_default(),
+            ..Default::default()
+        });
+        s.paragraph();
+        Ok(())
+    }
+    fn finish(mut self, s: &mut crate::Section) -> io::Result<()> {
+        if self.start >= s.paragraphs.len() {
+            return Err(invalid("missing RTF table"));
+        }
+        if s.paragraphs.len() > self.start + 1 || !s.paragraphs[self.start].runs.is_empty() {
+            self.cell(s)?;
+        }
+        s.paragraphs.truncate(self.start);
+        if s.paragraphs.last().is_none_or(|p| p.table.is_none()) {
+            s.paragraph().table = Some(crate::Table::default());
+        }
+        s.paragraphs
+            .last_mut()
+            .and_then(|p| p.table.as_mut())
+            .ok_or_else(|| invalid("missing table"))?
+            .rows
+            .push(self.cells);
+        s.paragraph();
+        Ok(())
+    }
+}
+struct RtfStory {
+    kind: String,
+    depth: usize,
+    start: usize,
+}
+impl RtfStory {
+    fn end(self, s: &mut crate::Section) -> io::Result<()> {
+        if self.start == 0 || self.start > s.paragraphs.len() {
+            return Err(invalid("invalid RTF story"));
+        }
+        let mut content = s.paragraphs.split_off(self.start);
+        if content.len() > 1 && content.last().is_some_and(|p| p.runs.is_empty()) {
+            content.pop();
+        }
+        match self.kind.as_str() {
+            "header" => s.header.extend(content),
+            "footer" => s.footer.extend(content),
+            "headerf" => s.first_header.extend(content),
+            "footerf" => s.first_footer.extend(content),
+            "headerl" => s.even_header.extend(content),
+            "footerl" => s.even_footer.extend(content),
+            "footnote" => {
+                let mut note = crate::Paragraph::default();
+                for (i, p) in content.into_iter().enumerate() {
+                    if i > 0 {
+                        note.line_break();
+                    }
+                    note.runs.extend(p.runs);
+                }
+                let p = s.paragraphs.last_mut().ok_or_else(|| invalid("RTF note"))?;
+                p.push("", Font::default());
+                if let Some(r) = p.runs.last_mut() {
+                    r.note = Some(Box::new(crate::Note {
+                        runs: note.runs,
+                        ..Default::default()
+                    }));
+                }
+            }
+            _ => {}
         }
         Ok(())
     }

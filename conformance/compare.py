@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import rtf_writer,od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import rtf_reader,rtf_writer,od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -168,7 +168,7 @@ def rtf(file):
 def read_elements(blocks,kind):
     def inline(runs):
         children=[]
-        for text,bold,italic,size,color,br,link,change,note in runs or []:
+        for text,bold,italic,size,color,br,link,change,note,strike in runs or []:
             if br:
                 children.append({"kind":"TextBreak"})
             elif link is not None:
@@ -180,6 +180,14 @@ def read_elements(blocks,kind):
                 for k,v in zip(("isBold","isItalic","getSize","getColor","change"),(bold,italic,size,color,change)):
                     if v:
                         child[k]=f"{v:g}" if kind=="HTML" and k=="getSize" else v
+                if kind=="RTF":
+                    if strike:
+                        child["isStrikethrough"]=True
+                    if size:
+                        child["getSize"]=f"{size*2:g}"
+                    if children and children[-1].get("kind")=="Text" and {**child,"Text":""}=={**children[-1],"Text":""}:
+                        children[-1]["Text"]+=text
+                        continue
                 children.append(child)
         return children
     result=[]
@@ -233,7 +241,7 @@ def read_elements(blocks,kind):
             children.append({"kind":"TextBox","Elements":read_elements(p["box"],kind)})
         if p["math"]:
             children.append({"kind":"Formula","Atoms":p["math"]})
-        if kind=="HTML" and not children:
+        if kind in ("HTML","RTF") and not children:
             result.append({"kind":"TextRun","Text":""})
         elif kind=="HTML" and p["plain"] and len(children)==1 and children[0]["kind"]=="Text":
             result.append(children[0])
@@ -600,7 +608,7 @@ def run(lang, cases, expected, report, samples):
             if case.get("read")=="HTML" and case.get("input")=="plain" and want=={"kind":"PhpWord","Sections":[{"kind":"Section"}]}:
                 want["Sections"][0]["Elements"]=[{"kind":"Text","Text":"plain"}]
                 read_rules.append("html-body-text")
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + rtf_writer(case,want) + html_input(case,want) + html_reader(case,want)
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + rtf_writer(case,want) + rtf_reader(case,want) + html_input(case,want) + html_reader(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)
