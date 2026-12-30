@@ -45,3 +45,7 @@ mod rtf;
 pub use chart::{Chart, Series};
 mod math;
 pub use math::Atom;
+#[cfg(feature = "laravel")]
+mod adapter;
+#[cfg(feature = "laravel")]
+pub use adapter::WordConfig;
