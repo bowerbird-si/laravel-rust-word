@@ -207,3 +207,114 @@ def block_range(case, expected, original):
         return expected, []
     result["after"]=[]
     return result, ["block-range"]
+
+
+def word_reader(case,expected):
+    """Supply only text or objects absent from the reference reader."""
+    if case.get("read")!="Word2007":
+        return expected,[]
+    rules=set()
+    body=case.get("body")
+    # XML text is decoded once in the native API. Compare the reference's
+    # escaped display strings only when the recipe contains the literal value.
+    import html
+    values=set()
+    def collect(nodes):
+        for n in nodes:
+            key,args,children=(n+[[],[]])[:3]
+            if key in ("Text","ListItem","Title","Link"):
+                text=args[1] if key=="Link" and len(args)>1 else args[0]
+                if isinstance(text,str):
+                    values.add(text)
+            collect(children)
+    collect(case.get("nodes",[]))
+    def literals(obj):
+        if isinstance(obj,dict):
+            if obj.get("kind") in ("Text","Link","Title") and "Text" in obj:
+                old=obj["Text"]
+                new=html.unescape(old)
+                if old!=new and new in values and html.escape(new,quote=False)==old:
+                    obj["Text"]=new
+                    rules.add("read-xml-literals")
+            if obj.get("kind") in ("TextRun","ListItemRun"):
+                elements=obj.get("Elements",[])
+                text="".join(c.get("Text","") for c in elements if c["kind"]=="Text")
+                if obj.get("Text")==text:
+                    literals(elements)
+                    obj["Text"]="".join(c.get("Text","") for c in elements if c["kind"]=="Text")
+                    return
+            for child in obj.values():
+                literals(child)
+        if isinstance(obj,list):
+            for child in obj:
+                literals(child)
+    literals(expected)
+    if body and "<w:sdtContent>" in body and expected=={"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextBreak"}]}]}:
+        from xml.etree import ElementTree as ET
+        tree=ET.fromstring('<root xmlns:w="urn:w">'+body+'</root>')
+        runs=tree.findall('.//{urn:w}sdtContent/{urn:w}r/{urn:w}t')
+        if len(runs)==1:
+            text=runs[0].text
+            expected["Sections"][0]["Elements"][0]={"kind":"TextRun","Text":text,"Elements":[{"kind":"Text","Text":text}]}
+            rules.add("read-sdt-content")
+    if body and "<m:oMath>" in body and expected=={"error":"InvalidInputException"}:
+        from xml.etree import ElementTree as ET
+        tree=ET.fromstring('<root xmlns:w="urn:w" xmlns:m="urn:m">'+body+'</root>')
+        texts=tree.findall('.//{urn:m}oMath/{urn:m}r/{urn:m}t')
+        if len(texts)==1:
+            expected={"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"","Elements":[{"kind":"Formula","Atoms":[["id",texts[0].text,""]]}]}]}]}
+            rules.add("read-math-text")
+    def input_item(n):
+        k,args,*rest=n
+        if k=="Text":
+            item={"kind":"Text","Text":args[0]}
+            if len(args)>1 and isinstance(args[1],dict):
+                for key,dest in (("bold","isBold"),("italic","isItalic"),("size","getSize"),("color","getColor")):
+                    if args[1].get(key):
+                        item[dest]=args[1][key]
+            return {"kind":"TextRun","Text":args[0],"Elements":[item]}
+        if k=="ListItem":
+            return {"kind":"ListItemRun","Text":args[0],"Depth":str(args[1]),"Elements":[{"kind":"Text","Text":args[0]}]}
+        if k=="Image":
+            return {"kind":"TextRun","Text":"","Elements":[{"kind":"Image"}]}
+        if k=="Link":
+            return {"kind":"TextRun","Text":"","Elements":[{"kind":"Link","Source":args[0],"Text":args[1]}]}
+        if k=="Field":
+            return {"kind":"PreserveText"}
+        if k=="TextRun":
+            children=[]
+            for child in rest[0]:
+                if child[0]=="TextBreak":
+                    children.extend({"kind":"TextBreak"} for _ in range(child[1][0]))
+                elif child[0]=="Text":
+                    children.extend(input_item(child)["Elements"])
+                else:
+                    return None
+            return {"kind":"TextRun","Text":"".join(c.get("Text","") for c in children),"Elements":children}
+    def adjust(nodes,items):
+        if len(nodes)!=len(items):
+            return
+        for n,item in zip(nodes,items):
+            k,args,children=(n+[[],[]])[:3]
+            if k=="Formula" and item=={"kind":"TextRun","Text":""} and args and args[0][0]=="fraction":
+                item["Elements"]=[{"kind":"Formula","Atoms":[["fraction",str(args[0][1]),str(args[0][2])]]}]
+                rules.add("read-math-paragraph")
+            if k=="TextBox" and item=={"kind":"TextRun","Text":""}:
+                inner=[input_item(c) for c in children]
+                if inner and all(inner):
+                    item["Elements"]=[{"kind":"TextBox","Elements":inner}]
+                    rules.add("read-textbox-content")
+            if k=="TextRun" and all(c[0] in ("Text","TextBreak") for c in children):
+                full=input_item(n)
+                trimmed=[v for v in full["Elements"] if v["kind"]!="TextBreak"]
+                if item.get("Elements")==trimmed and len(trimmed)<len(full["Elements"]):
+                    item["Elements"]=full["Elements"]
+                    rules.add("read-inline-breaks")
+            if k=="Table" and item.get("kind")=="Table":
+                for row,r in zip(children,item.get("Rows",[])):
+                    for cell,c in zip(row[2],r.get("Cells",[])):
+                        adjust(cell[2],c.get("Elements",[]))
+    for section,out in zip(case.get("nodes",[]),expected.get("Sections",[])):
+        if len(section)>2:
+            adjust(section[2],out.get("Elements",[]))
+    return expected,sorted(rules)

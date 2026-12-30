@@ -675,3 +675,45 @@ upstream = "Structured document control properties"
 status = "diverged"
 reason = "PHP writes invalid XML here. CT_SdtPr requires the tag and ID before the lock."
 core = false
+
+[[ability]]
+id = "read-xml-literals"
+upstream = "Word2007 read-xml-literals"
+status = "diverged"
+reason = "Reads more than PHP. Return literal characters rather than XML entity spellings in run text."
+core = false
+
+[[ability]]
+id = "read-sdt-content"
+upstream = "Word2007 read-sdt-content"
+status = "diverged"
+reason = "Reads more than PHP. Keep the text of structured document controls."
+core = false
+
+[[ability]]
+id = "read-math-text"
+upstream = "Word2007 read-math-text"
+status = "diverged"
+reason = "Reads more than PHP. Keep direct mathematical text runs."
+core = false
+
+[[ability]]
+id = "read-math-paragraph"
+upstream = "Word2007 read-math-paragraph"
+status = "diverged"
+reason = "Reads more than PHP. Keep mathematical runs and fractions inside math paragraphs."
+core = false
+
+[[ability]]
+id = "read-textbox-content"
+upstream = "Word2007 read-textbox-content"
+status = "diverged"
+reason = "Reads more than PHP. Keep text box children in order."
+core = false
+
+[[ability]]
+id = "read-inline-breaks"
+upstream = "Word2007 read-inline-breaks"
+status = "diverged"
+reason = "Reads more than PHP. Keep inline line breaks produced as runs by the Word writer."
+core = false

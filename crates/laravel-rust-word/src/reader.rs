@@ -15,6 +15,7 @@ fn read_font(run: roxmltree::Node<'_, '_>) -> Font {
         let v = p.attribute((WORDNS, "val"));
         let n = v.and_then(|v| v.parse::<i16>().ok()).unwrap_or_default();
         match p.tag_name().name() {
+            "lang" => f.lang = v.unwrap_or_default().into(),
             "rtl" => f.rtl = on(v),
             "vanish" => f.hidden = on(v),
             "noProof" => f.no_proof = on(v),
@@ -39,37 +40,6 @@ fn read_font(run: roxmltree::Node<'_, '_>) -> Font {
         }
     }
     f
-}
-fn read_paragraph(p: roxmltree::Node<'_, '_>) -> Paragraph {
-    let mut para = Paragraph::default();
-    for n in p.descendants().filter(|n| n.is_element()) {
-        if n.ancestors().find(|x| x.has_tag_name((WORDNS, "p"))) != Some(p) {
-            continue;
-        }
-        if n.has_tag_name((WORDNS, "pStyle")) {
-            para.style = n.attribute((WORDNS, "val")).map(str::to_owned)
-        }
-        if !matches!(n.tag_name().namespace(), Some(WORDNS | MATH)) || n.tag_name().name() != "r" {
-            continue;
-        }
-        let font = read_font(n);
-        let mut text = String::new();
-        for c in n
-            .children()
-            .filter(|c| matches!(c.tag_name().namespace(), Some(WORDNS | MATH)))
-        {
-            match c.tag_name().name() {
-                "t" | "delText" | "instrText" => text.push_str(c.text().unwrap_or_default()),
-                "br" | "cr" => text.push('\n'),
-                "tab" => text.push('\t'),
-                "noBreakHyphen" => text.push('\u{2011}'),
-                "softHyphen" => text.push('\u{ad}'),
-                _ => {}
-            }
-        }
-        para.push(&text, font);
-    }
-    para
 }
 fn layout(s: &mut Section, n: roxmltree::Node<'_, '_>) {
     for p in n.children().filter(|c| c.tag_name().namespace() == Some(WORDNS)) {
@@ -107,36 +77,13 @@ impl Document {
     }
     /// Read a Word2007 document with caller-selected package budgets.
     pub fn from_docx_with_limits(bytes: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
-        let t = Template::open_package(bytes, false, limits)?;
-        let mut d = Document::default();
-        d.settings.read(t.parts.get("word/settings.xml"))?;
-        d.properties.read(t.parts.get("docProps/core.xml"))?;
-        d.properties.read(t.parts.get("docProps/app.xml"))?;
-        let xml = parse(&t.parts[&t.stories[0]])?;
-        let body = xml
-            .root_element()
-            .children()
-            .find(|n| n.has_tag_name((WORDNS, "body")))
-            .ok_or_else(|| invalid("missing body"))?;
-        let mut s = Section::default();
-        for n in body.descendants() {
-            if n.has_tag_name((WORDNS, "p")) {
-                let p = read_paragraph(n);
-                if !p.runs.is_empty() || !n.descendants().any(|c| c.has_tag_name((WORDNS, "sectPr"))) {
-                    s.paragraphs.push(p)
-                }
-            } else if n.has_tag_name((WORDNS, "sectPr")) {
-                layout(&mut s, n);
-                d.sections.push(std::mem::take(&mut s));
-            }
+        ReadOptions {
+            limits,
+            skip_images: false,
         }
-        if !s.paragraphs.is_empty() {
-            d.sections.push(s)
-        }
-        Ok(d)
+        .read_docx(bytes)
     }
 }
-
 impl Document {
     /// Extract trimmed default macros from direct body paragraphs, preserving duplicates.
     pub fn extract_variables(bytes: &[u8]) -> io::Result<Vec<String>> {
@@ -168,5 +115,488 @@ impl Document {
             }
         }
         Ok(names)
+    }
+}
+use crate::{Atom, Cell, Frame, Link, Note, Picture, Revision, Ruby, Table, TextBox, parts::RELNS};
+use roxmltree::Node;
+use std::collections::HashMap;
+/// Read options for a Word2007 package.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReadOptions {
+    /// Leave embedded pictures unloaded.
+    pub skip_images: bool,
+    /// Byte and entry limits.
+    pub limits: crate::PackageLimits,
+}
+fn child<'a, 'b>(n: Node<'a, 'b>, k: &str) -> Option<Node<'a, 'b>> {
+    n.children().find(|c| c.has_tag_name((WORDNS, k)))
+}
+fn content(n: Node<'_, '_>, ns: &str) -> String {
+    n.descendants()
+        .filter(|v| v.has_tag_name((ns, "t")))
+        .filter_map(|v| v.text())
+        .collect()
+}
+fn value<'a>(n: Node<'a, '_>, k: &str) -> &'a str {
+    n.attribute((WORDNS, k)).unwrap_or_default()
+}
+struct Ref {
+    target: String,
+    kind: String,
+    external: bool,
+}
+type Refs = HashMap<String, Ref>;
+struct Input<'a> {
+    t: &'a Template,
+    skip: bool,
+    budget: usize,
+    comments: HashMap<String, crate::Comment>,
+    notes: HashMap<(String, String), Vec<crate::Run>>,
+}
+impl<'a> Input<'a> {
+    fn charge(&mut self, n: usize) -> io::Result<()> {
+        self.budget = self
+            .budget
+            .checked_sub(n)
+            .ok_or_else(|| invalid("story budget"))?;
+        Ok(())
+    }
+    fn part(&mut self, name: &str) -> io::Result<(roxmltree::Document<'a>, Refs)> {
+        let data = self.t.parts.get(name).ok_or_else(|| invalid("missing story"))?;
+        self.charge(data.len())?;
+        let doc = parse(data)?;
+        let mut refs = HashMap::new();
+        let (dir, leaf) = name
+            .rsplit_once('/')
+            .map_or((String::new(), name), |(d, n)| (format!("{d}/"), n));
+        if let Some(b) = self.t.parts.get(&format!("{dir}_rels/{leaf}.rels")) {
+            self.charge(b.len())?;
+            let rels = parse(b)?;
+            for n in rels
+                .root_element()
+                .children()
+                .filter(|v| v.tag_name().name() == "Relationship")
+            {
+                let id = n.attribute("Id").unwrap_or_default().to_owned();
+                let kind = n
+                    .attribute("Type")
+                    .unwrap_or_default()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                let external = n.attribute("TargetMode") == Some("External");
+                let target = n.attribute("Target").unwrap_or_default();
+                let target = if external {
+                    target.to_owned()
+                } else {
+                    let mut segments: Vec<&str> = if target.starts_with('/') {
+                        Vec::new()
+                    } else {
+                        dir.split('/').filter(|v| !v.is_empty()).collect()
+                    };
+                    for item in target.split('/') {
+                        match item {
+                            "" | "." => {}
+                            ".." => {
+                                segments.pop().ok_or_else(|| invalid("invalid part reference"))?;
+                            }
+                            s => segments.push(s),
+                        }
+                    }
+                    segments.join("/")
+                };
+                if refs
+                    .insert(
+                        id,
+                        Ref {
+                            target,
+                            kind,
+                            external,
+                        },
+                    )
+                    .is_some()
+                {
+                    return Err(invalid("duplicate relationship"));
+                }
+            }
+        }
+        Ok((doc, refs))
+    }
+    fn auxiliary(&mut self, refs: &Refs) -> io::Result<()> {
+        for rel in refs.values().filter(|r| !r.external) {
+            let kind = match rel.kind.as_str() {
+                "footnotes" => "footnote",
+                "endnotes" => "endnote",
+                "comments" => "comment",
+                _ => continue,
+            };
+            let (doc, links) = self.part(&rel.target)?;
+            for n in doc
+                .root_element()
+                .children()
+                .filter(|n| n.has_tag_name((WORDNS, kind)) && matches!(value(*n, "type"), "" | "normal"))
+            {
+                let mut runs = Vec::new();
+                for p in n.children().filter(|v| v.has_tag_name((WORDNS, "p"))) {
+                    runs.extend(self.paragraph(p, &links, false)?.runs);
+                }
+                if kind == "comment" {
+                    self.comments.insert(
+                        value(n, "id").into(),
+                        crate::Comment {
+                            author: value(n, "author").into(),
+                            initials: value(n, "initials").into(),
+                            date: n.attribute((WORDNS, "date")).map(String::from),
+                            span: 0,
+                            runs,
+                        },
+                    );
+                } else {
+                    self.notes.insert((kind.into(), value(n, "id").into()), runs);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn blocks(&mut self, root: Node<'_, '_>, refs: &Refs) -> io::Result<Vec<Paragraph>> {
+        let mut out = Vec::new();
+        for n in root
+            .children()
+            .filter(|n| n.tag_name().namespace() == Some(WORDNS))
+        {
+            self.block(n, refs, &mut out)?;
+        }
+        Ok(out)
+    }
+    fn block(&mut self, n: Node<'_, '_>, refs: &Refs, out: &mut Vec<Paragraph>) -> io::Result<()> {
+        match n.tag_name().name() {
+            "p" => {
+                let p = self.paragraph(n, refs, true)?;
+                if !p.runs.is_empty()
+                    || child(n, "bookmarkStart").is_none()
+                        && child(n, "pPr").and_then(|pr| child(pr, "sectPr")).is_none()
+                {
+                    out.push(p);
+                }
+            }
+            "tbl" => {
+                let mut table = Table::default();
+                for tr in n.children().filter(|v| v.has_tag_name((WORDNS, "tr"))) {
+                    let mut cells = Vec::new();
+                    for tc in tr.children().filter(|v| v.has_tag_name((WORDNS, "tc"))) {
+                        let prop = |key: &str| child(tc, "tcPr").and_then(|p| child(p, key));
+                        cells.push(Cell {
+                            width: prop("tcW")
+                                .and_then(|n| value(n, "w").parse().ok())
+                                .unwrap_or_default(),
+                            span: prop("gridSpan")
+                                .and_then(|n| value(n, "val").parse().ok())
+                                .unwrap_or_default(),
+                            merge: prop("vMerge")
+                                .map(|n| n.attribute((WORDNS, "val")).unwrap_or("continue").to_owned()),
+                            content: self.blocks(tc, refs)?,
+                            ..Default::default()
+                        });
+                    }
+                    table.rows.push(cells);
+                }
+                out.push(Paragraph {
+                    table: Some(table),
+                    ..Default::default()
+                });
+            }
+            "sdt" | "sdtContent" | "customXml" | "ins" | "del" => out.extend(self.blocks(n, refs)?),
+            _ => {}
+        }
+        Ok(())
+    }
+    fn paragraph(&mut self, n: Node<'_, '_>, refs: &Refs, allow_notes: bool) -> io::Result<Paragraph> {
+        let mut p = Paragraph::default();
+        if let Some(pr) = child(n, "pPr") {
+            formatting(&mut p, pr);
+        }
+        let mut starts = HashMap::new();
+        let mut field = String::new();
+        for item in n.descendants().filter(|v| v.is_element()) {
+            if item.ancestors().skip(1).take_while(|v| *v != n).any(|v| {
+                v.has_tag_name((WORDNS, "p"))
+                    || v.has_tag_name((WORDNS, "ruby"))
+                    || v.has_tag_name((WORDNS, "txbxContent"))
+            }) {
+                continue;
+            }
+            if allow_notes && item.has_tag_name((WORDNS, "commentRangeStart")) {
+                starts.insert(value(item, "id"), p.runs.len());
+                continue;
+            }
+            if allow_notes && item.has_tag_name((WORDNS, "commentRangeEnd")) {
+                let id = value(item, "id");
+                if let Some(start) = starts.remove(id)
+                    && start < p.runs.len()
+                    && let Some(mut c) = self.comments.remove(id)
+                {
+                    c.span = p.runs.len() - start;
+                    p.runs[start].comment = Some(Box::new(c));
+                }
+                continue;
+            }
+            if item.has_tag_name((MATH, "f")) {
+                let text = |tag: &str| {
+                    item.children()
+                        .find(|v| v.has_tag_name((MATH, tag)))
+                        .map(|c| content(c, MATH))
+                        .unwrap_or_default()
+                };
+                p.formula.push(Atom::Fraction(text("num"), text("den")));
+                continue;
+            }
+            if item.has_tag_name((MATH, "t")) && !item.ancestors().any(|a| a.has_tag_name((MATH, "f"))) {
+                p.formula
+                    .push(Atom::Identifier(item.text().unwrap_or_default().into()));
+                continue;
+            }
+            if !item.has_tag_name((WORDNS, "r")) {
+                continue;
+            }
+            let f = read_font(item);
+            let link = item.ancestors().find(|v| v.has_tag_name((WORDNS, "hyperlink")));
+            let rev = item
+                .ancestors()
+                .find(|v| matches!(v.tag_name().name(), "ins" | "del"));
+            for c in item
+                .children()
+                .filter(|v| v.tag_name().namespace() == Some(WORDNS))
+            {
+                let text = match c.tag_name().name() {
+                    "t" | "delText" => c.text().unwrap_or_default(),
+                    "tab" => "\t",
+                    "softHyphen" => "\u{ad}",
+                    "noBreakHyphen" => "\u{2011}",
+                    "br" | "cr" => {
+                        if value(c, "type") == "page" {
+                            p.page_break = true;
+                        } else {
+                            p.line_break();
+                        }
+                        continue;
+                    }
+                    "instrText" => {
+                        field.push_str(c.text().unwrap_or_default());
+                        continue;
+                    }
+                    "ruby" => {
+                        let text = |tag: &str| child(c, tag).map(|v| content(v, WORDNS)).unwrap_or_default();
+                        p.ruby = Some(Ruby {
+                            base: text("rubyBase"),
+                            annotation: text("rt"),
+                            alignment: child(c, "rubyPr")
+                                .and_then(|v| child(v, "rubyAlign"))
+                                .map(|v| value(v, "val").into())
+                                .unwrap_or_default(),
+                            ..Default::default()
+                        });
+                        continue;
+                    }
+                    "footnoteReference" | "endnoteReference" if allow_notes => {
+                        let kind = c.tag_name().name().trim_end_matches("Reference");
+                        let runs = self
+                            .notes
+                            .remove(&(kind.into(), value(c, "id").into()))
+                            .ok_or_else(|| invalid("missing note"))?;
+                        p.push("", Font::default());
+                        if let Some(r) = p.runs.last_mut() {
+                            r.note = Some(Box::new(Note {
+                                endnote: kind == "endnote",
+                                runs,
+                                style: None,
+                            }));
+                        }
+                        continue;
+                    }
+                    "pict" | "drawing" => {
+                        if let Some(b) = c.descendants().find(|v| v.has_tag_name((WORDNS, "txbxContent"))) {
+                            p.text_box = Some(Box::new(TextBox {
+                                frame: Frame {
+                                    width: 140.,
+                                    height: 90.,
+                                    ..Default::default()
+                                },
+                                content: self.blocks(b, refs)?,
+                                ..Default::default()
+                            }));
+                            continue;
+                        }
+                        if self.skip {
+                            p.skipped_image = true;
+                            continue;
+                        }
+                        if let Some(rel) = c
+                            .descendants()
+                            .find_map(|v| match v.tag_name().name() {
+                                "imagedata" => v.attribute((RELNS, "id")),
+                                "blip" => v.attribute((RELNS, "embed")),
+                                _ => None,
+                            })
+                            .and_then(|id| refs.get(id))
+                            .filter(|r| !r.external && r.kind == "image")
+                        {
+                            let raw = self
+                                .t
+                                .parts
+                                .get(&rel.target)
+                                .ok_or_else(|| invalid("missing image"))?;
+                            self.charge(raw.len())?;
+                            p.picture = Some(Picture::new(raw, Frame::default())?);
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                };
+                p.push(text, f.clone());
+                if let Some(r) = p.runs.last_mut() {
+                    if let Some(l) = link {
+                        if let Some(dest) = l.attribute((WORDNS, "anchor")) {
+                            self.charge(dest.len())?;
+                            r.link = Some(Link {
+                                target: dest.into(),
+                                internal: true,
+                            });
+                        } else if let Some(rel) = l
+                            .attribute((RELNS, "id"))
+                            .and_then(|id| refs.get(id))
+                            .filter(|r| r.kind == "hyperlink" && r.external)
+                        {
+                            self.charge(rel.target.len())?;
+                            r.link = Some(Link {
+                                target: rel.target.clone(),
+                                internal: false,
+                            });
+                        }
+                    }
+                    if let Some(v) = rev {
+                        self.charge(value(v, "author").len() + value(v, "date").len())?;
+                        r.revision = Some(Revision {
+                            author: value(v, "author").into(),
+                            date: v.attribute((WORDNS, "date")).map(String::from),
+                            deleted: v.tag_name().name() == "del",
+                        });
+                    }
+                }
+            }
+        }
+        if !field.is_empty() {
+            p.preserve = format!("{{{}}}", field.trim());
+        }
+        Ok(p)
+    }
+}
+fn formatting(p: &mut Paragraph, pr: Node<'_, '_>) {
+    let f = &mut p.format;
+    for c in pr.children().filter(|v| v.is_element()) {
+        let v = value(c, "val");
+        let int = |k: &str| value(c, k).parse::<i32>().ok();
+        match c.tag_name().name() {
+            "pStyle" => {
+                p.style = Some(v.into());
+                p.heading = if v == "Title" {
+                    Some(0)
+                } else {
+                    v.strip_prefix("Heading")
+                        .filter(|s| s.len() == 1)
+                        .and_then(|s| s.parse().ok())
+                };
+            }
+            "numPr" => {
+                p.list = Some(crate::ListItem {
+                    level: child(c, "ilvl")
+                        .and_then(|v| value(v, "val").parse().ok())
+                        .unwrap_or_default(),
+                    ..Default::default()
+                })
+            }
+            "jc" => f.alignment = v.into(),
+            "textAlignment" => f.text_alignment = v.into(),
+            "bidi" => f.bidi = on(Some(v)),
+            "keepNext" => f.keep_next = on(Some(v)),
+            "keepLines" => f.keep_lines = on(Some(v)),
+            "pageBreakBefore" => f.page_break_before = on(Some(v)),
+            "widowControl" => f.widow_control = Some(on(Some(v))),
+            "contextualSpacing" => f.contextual_spacing = on(Some(v)),
+            "shd" => f.fill = value(c, "fill").into(),
+            "spacing" => {
+                f.before = int("before");
+                f.after = int("after");
+                f.spacing = int("line");
+                f.line_rule = value(c, "lineRule").into();
+            }
+            "ind" => {
+                f.indentation = Some(crate::Indentation {
+                    left: int("left").unwrap_or_default(),
+                    right: int("right").unwrap_or_default(),
+                    first_line: int("firstLine").unwrap_or_default(),
+                    hanging: int("hanging").unwrap_or_default(),
+                    first_line_chars: int("firstLineChars").unwrap_or_default(),
+                })
+            }
+            _ => {}
+        }
+    }
+}
+impl ReadOptions {
+    /// Load a package using these options without accessing external relationships.
+    pub fn read_docx(self, bytes: &[u8]) -> io::Result<Document> {
+        let t = Template::open_package(bytes, false, self.limits)?;
+        let mut d = Document::default();
+        d.settings.read(t.parts.get("word/settings.xml"))?;
+        d.properties.read(t.parts.get("docProps/core.xml"))?;
+        d.properties.read(t.parts.get("docProps/app.xml"))?;
+        let mut source = Input {
+            t: &t,
+            budget: crate::docx::MAX,
+            skip: self.skip_images,
+            comments: HashMap::new(),
+            notes: HashMap::new(),
+        };
+        let (doc, refs) = source.part(&t.stories[0])?;
+        let body = child(doc.root_element(), "body").ok_or_else(|| invalid("missing body"))?;
+        source.auxiliary(&refs)?;
+        let mut s = Section::default();
+        for block in body
+            .children()
+            .filter(|v| v.tag_name().namespace() == Some(WORDNS))
+        {
+            source.block(block, &refs, &mut s.paragraphs)?;
+            let sect = if block.has_tag_name((WORDNS, "sectPr")) {
+                Some(block)
+            } else {
+                child(block, "pPr").and_then(|p| child(p, "sectPr"))
+            };
+            if let Some(n) = sect {
+                layout(&mut s, n);
+                for item in n
+                    .children()
+                    .filter(|v| matches!(v.tag_name().name(), "headerReference" | "footerReference"))
+                {
+                    if let Some(rel) = item
+                        .attribute((RELNS, "id"))
+                        .and_then(|id| refs.get(id))
+                        .filter(|r| !r.external)
+                    {
+                        let (part, rels) = source.part(&rel.target)?;
+                        s.set_story(
+                            item.tag_name().name() == "footerReference",
+                            value(item, "type"),
+                            source.blocks(part.root_element(), &rels)?,
+                        )?;
+                    }
+                }
+                d.sections.push(std::mem::take(&mut s));
+            }
+        }
+        if !s.paragraphs.is_empty() {
+            d.sections.push(s);
+        }
+        Ok(d)
     }
 }

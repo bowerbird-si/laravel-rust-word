@@ -127,6 +127,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// A drawing was encountered with image loading disabled.
+    pub skipped_image: bool,
     /// Standalone shape or connector.
     pub shape: Option<Box<crate::Shape>>,
     /// Office attachment with preview.

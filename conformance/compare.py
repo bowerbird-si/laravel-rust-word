@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import standard_tables, difference, literal_clone, block_range
+from corrections import word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -145,6 +145,78 @@ def rtf(file):
     return [["Arial"], [], [v.removesuffix(" ") if v.startswith("\\") else v for v in tokens]]
 
 
+def read_elements(blocks,kind):
+    def inline(runs):
+        children=[]
+        for text,bold,italic,size,color,br,link,change,note in runs or []:
+            if br:
+                children.append({"kind":"TextBreak"})
+            elif link is not None:
+                children.append({"kind":"Link","Text":text,"Source":link})
+            elif note:
+                children.append({"kind":note[0],"Elements":inline(note[1])})
+            else:
+                child={"kind":"Text","Text":text}
+                for k,v in zip(("isBold","isItalic","getSize","getColor","change"),(bold,italic,size,color,change)):
+                    if v:
+                        child[k]=v
+                children.append(child)
+        return children
+    result=[]
+    for p in blocks or []:
+        if p["rows"]:
+            rows=[]
+            for row in p["rows"]:
+                cells=[{"kind":"Cell","Width":str(w),"Elements":read_elements(el,kind)} for w,el in row]
+                rows.append({"kind":"Row","Cells":cells})
+            result.append({"kind":"Table","Rows":rows})
+            continue
+        if p["field"]:
+            result.append({"kind":"PreserveText"})
+            continue
+        children=inline(p["runs"])
+        text="".join(c["Text"] for c in children if c["kind"]=="Text")
+        if p["page"]:
+            result.append({"kind":"PageBreak"})
+            children.append({"kind":"TextBreak"})
+        if p["picture"]:
+            children.append({"kind":"Image"})
+        if p["ruby"]:
+            children.append({"kind":"Ruby"})
+            text+=p["ruby"][0]+" ("+p["ruby"][1]+")"
+        if p["box"]:
+            children.append({"kind":"TextBox","Elements":read_elements(p["box"],kind)})
+        if p["math"]:
+            children.append({"kind":"Formula","Atoms":p["math"]})
+        if p["heading"] is not None:
+            result.append({"kind":"Title","Depth":str(p["heading"]),"Text":text})
+        elif not children and not p["skipped"]:
+            result.append({"kind":"TextBreak"})
+        else:
+            item={"kind":"TextRun","Text":text}
+            if children:
+                item["Elements"]=children
+            if p["level"] is not None:
+                item.update(kind="ListItemRun",Depth=str(p["level"]))
+            result.append(item)
+    return result
+
+
+def read_structure(sections,kind):
+    result={"kind":"PhpWord"}
+    for s in sections or []:
+        section={"kind":"Section"}
+        if s["body"]:
+            section["Elements"]=read_elements(s["body"],kind)
+        for tag in ("Header","Footer"):
+            for variant in ("first","even","default"):
+                ps=s[tag.lower() if variant=="default" else variant+tag]
+                if ps:
+                    section.setdefault(tag+"s",[]).append({"kind":tag,"Type":variant,"Elements":read_elements(ps,kind)})
+        result.setdefault("Sections",[]).append(section)
+    return result
+
+
 def reader(sections, kind):
     result = {"kind": "PhpWord"}
     for ps in sections or []:
@@ -177,6 +249,8 @@ def normalize(recipe, meta, file):
         return meta["helper"]
     if "extract" in meta:
         return meta["extract"]
+    if "structure" in meta:
+        return {**read_structure(meta["structure"],recipe["read"]),**meta.get("inspect",{})}
     if "read" in meta:
         return {**reader(meta["read"], recipe["read"]), **meta.get("inspect",{})}
     parser = {"HTML": html, "RTF": rtf}.get(recipe.get("format"))
@@ -441,7 +515,7 @@ def prepare(c, file):
         rec["editing"]=c["protection"].get("editing")
         if set(c["protection"])-{"editing"}:
             unsupported.add("protection.verifier")
-    unsupported.update(set(c) - {"writer","note","defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    unsupported.update(set(c) - {"reader","writer","note","defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
@@ -469,7 +543,8 @@ def run(lang, cases, expected, report, samples):
             if samples and case["id"] in ("drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
-            rules = standard_tables(want) + clone_rules + block_rules
+            want,read_rules=word_reader(case,want)
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

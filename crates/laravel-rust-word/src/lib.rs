@@ -64,6 +64,7 @@ mod template;
 pub use template::Template;
 mod html;
 mod reader;
+pub use reader::ReadOptions;
 
 mod odparts;
 mod odt;

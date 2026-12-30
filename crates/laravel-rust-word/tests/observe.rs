@@ -856,10 +856,18 @@ fn observe(v: &V) -> io::Result<V> {
         return Ok(json!({"extract":Document::extract_variables(&data)?}));
     }
     if !s(&v["read"]).is_empty() {
-        let Ok(doc) = s(&v["read"])
-            .parse::<laravel_rust_word::Format>()?
-            .read(data.as_slice())
-        else {
+        let result = if v["read"] == "Word2007" {
+            laravel_rust_word::ReadOptions {
+                skip_images: v["reader"]["imageLoading"] == false,
+                ..Default::default()
+            }
+            .read_docx(&data)
+        } else {
+            s(&v["read"])
+                .parse::<laravel_rust_word::Format>()?
+                .read(data.as_slice())
+        };
+        let Ok(doc) = result else {
             return Ok(json!({"error":"Exception"}));
         };
         if v["inspect"].is_array() {
@@ -869,6 +877,10 @@ fn observe(v: &V) -> io::Result<V> {
                 json!(100)
             };
             meta["inspect"] = json!({"Settings.Zoom":zoom,"DocInfo.Title":doc.properties.title,"DocInfo.Creator":doc.properties.creator,"DocInfo.Subject":doc.properties.subject});
+        }
+        if v["read"] == "Word2007" {
+            meta["structure"] = json!(observed_sections(&doc));
+            return Ok(meta);
         }
         meta["read"] = json!(
             doc.sections
@@ -899,4 +911,46 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
         println!("OBS {output}");
     }
     Ok(())
+}
+fn observed_runs(runs: &[laravel_rust_word::Run]) -> Vec<V> {
+    runs.iter()
+        .map(|r| {
+            let f = &r.font;
+            let link = r.link.as_ref().map(|l| &l.target);
+            let edit = r
+                .revision
+                .as_ref()
+                .map(|v| json!([if v.deleted { "DELETED" } else { "INSERTED" }, v.author]));
+            let note = r.note.as_ref().map(|v| {
+                json!([
+                    if v.endnote { "Endnote" } else { "Footnote" },
+                    observed_runs(&v.runs)
+                ])
+            });
+            json!([
+                r.text,
+                f.bold,
+                f.italic,
+                f.size,
+                f.colour,
+                r.line_break,
+                link,
+                edit,
+                note
+            ])
+        })
+        .collect()
+}
+fn observed_blocks(ps: &[Paragraph]) -> Vec<V> {
+    ps.iter().map(|p|{
+ let rows=p.table.as_ref().map(|t|t.rows.iter().map(|r|r.iter().map(|c|json!([c.width,observed_blocks(&c.content)])).collect::<Vec<_>>()).collect::<Vec<_>>());
+ let level=p.list.as_ref().map(|l|l.level);
+ let ruby=p.ruby.as_ref().map(|r|json!([r.base,r.annotation]));
+ let inner=p.text_box.as_ref().map(|b|observed_blocks(&b.content));
+ let atoms=p.formula.iter().map(|a|match a{Atom::Fraction(n,d)=>json!(["fraction",n,d]),Atom::Identifier(s)=>json!(["id",s,""]),Atom::Operator(s)=>json!(["op",s,""]),Atom::Number(s)=>json!(["num",s,""]),Atom::Power(n,d)=>json!(["power",n,d])}).collect::<Vec<_>>();
+ json!({"runs":observed_runs(&p.runs),"rows":rows,"page":p.page_break,"level":level,"heading":p.heading,"picture":p.picture.is_some(),"skipped":p.skipped_image,"ruby":ruby,"field":p.preserve,"math":atoms,"box":inner})
+ }).collect()
+}
+fn observed_sections(d: &Document) -> Vec<V> {
+    d.sections.iter().map(|s|json!({"body":observed_blocks(&s.paragraphs),"header":observed_blocks(&s.header),"footer":observed_blocks(&s.footer),"firstHeader":observed_blocks(&s.first_header),"firstFooter":observed_blocks(&s.first_footer),"evenHeader":observed_blocks(&s.even_header),"evenFooter":observed_blocks(&s.even_footer)})).collect()
 }
