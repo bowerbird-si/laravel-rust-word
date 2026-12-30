@@ -1,0 +1,6 @@
+pub(crate) const ODMIME: &str = r#"application/vnd.oasis.opendocument.text"#;
+pub(crate) const ODNS: &str = r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" office:version="1.2""#;
+pub(crate) const ODMANIFEST: &str = r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/></manifest:manifest>"#;
+pub(crate) const TEXTNS: &str = r#"urn:oasis:names:tc:opendocument:xmlns:text:1.0"#;
+pub(crate) const STYLENS: &str = r#"urn:oasis:names:tc:opendocument:xmlns:style:1.0"#;
+pub(crate) const FONS: &str = r#"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"#;

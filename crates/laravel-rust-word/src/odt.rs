@@ -1,0 +1,205 @@
+use crate::{
+    Document, Font, convert,
+    docx::{MAX, invalid, literal},
+    odparts::*,
+    template::{parse, unpack},
+};
+use std::{
+    collections::HashMap,
+    io::{self, Cursor, Write},
+};
+impl Document {
+    /// Save OpenDocument text as in ODText, e.g. `doc.odt()?`.
+    pub fn odt(&self) -> io::Result<Vec<u8>> {
+        let mut styles = format!("<office:document-content {ODNS}><office:automatic-styles>");
+        let mut body = String::from("<office:body><office:text><text:tracked-changes/>");
+        let mut index = 0;
+        for (i, s) in self.sections.iter().enumerate() {
+            body.push_str(&format!(r#"<text:section text:name="Section{}">"#, i + 1));
+            for p in &s.paragraphs {
+                body.push_str("<text:p>");
+                for r in &p.runs {
+                    index += 1;
+                    let f = &r.font;
+                    styles.push_str(&format!(
+                        r#"<style:style style:name="T{index}" style:family="text"><style:text-properties"#
+                    ));
+                    if f.bold == Some(true) {
+                        styles.push_str(r#" fo:font-weight="bold""#)
+                    }
+                    if f.italic == Some(true) {
+                        styles.push_str(r#" fo:font-style="italic""#)
+                    }
+                    if let Some(size) = f.size.filter(|s| (0.5..=819.).contains(s)) {
+                        styles.push_str(&format!(" fo:font-size=\"{size}pt\""))
+                    }
+                    if let Some(c) = f
+                        .colour
+                        .as_ref()
+                        .filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+                    {
+                        styles.push_str(&format!(" fo:color=\"#{c}\""))
+                    }
+                    styles.push_str("/></style:style>");
+                    body.push_str(&format!(r#"<text:span text:style-name="T{index}">"#));
+                    let mut start = 0;
+                    for (j, ch) in r.text.match_indices([' ', '\t', '\n']) {
+                        literal(&mut body, &r.text[start..j])?;
+                        body.push_str(match ch {
+                            " " => "<text:s/>",
+                            "\t" => "<text:tab/>",
+                            _ => "<text:line-break/>",
+                        });
+                        start = j + 1;
+                        if body.len() > MAX {
+                            return Err(invalid("ODT output limit"));
+                        }
+                    }
+                    literal(&mut body, &r.text[start..])?;
+                    body.push_str("</text:span>");
+                    if styles.len() + body.len() > MAX {
+                        return Err(invalid("ODT output limit"));
+                    }
+                }
+                body.push_str("</text:p>")
+            }
+            body.push_str("</text:section>")
+        }
+        styles.push_str("</office:automatic-styles>");
+        body.push_str("</office:text></office:body></office:document-content>");
+        if styles.len() + body.len() > MAX {
+            return Err(invalid("ODT output limit"));
+        }
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(
+            "mimetype",
+            options.compression_method(zip::CompressionMethod::Stored),
+        )?;
+        zip.write_all(ODMIME.as_bytes())?;
+        zip.start_file("META-INF/manifest.xml", options)?;
+        zip.write_all(ODMANIFEST.as_bytes())?;
+        zip.start_file("content.xml", options)?;
+        zip.write_all(styles.as_bytes())?;
+        zip.write_all(body.as_bytes())?;
+        for n in ["styles", "meta", "settings"] {
+            zip.start_file(format!("{n}.xml"), options)?;
+            write!(
+                zip,
+                "<office:document-{n} {ODNS}><office:{n}/></office:document-{n}>"
+            )?
+        }
+        Ok(zip.finish()?.into_inner())
+    }
+    /// Import OpenDocument text, e.g. `Document::from_odt(&bytes)?`.
+    pub fn from_odt(data: &[u8]) -> io::Result<Self> {
+        let parts = unpack(data)?;
+        if parts.get("mimetype").map(Vec::as_slice) != Some(ODMIME.as_bytes()) {
+            return Err(invalid("expected ODT"));
+        }
+        let mut styles = HashMap::new();
+        let mut d = Document::default();
+        let mut left = MAX;
+        for key in ["styles.xml", "content.xml"] {
+            let Some(bytes) = parts.get(key) else {
+                if key == "content.xml" {
+                    return Err(invalid("missing content.xml"));
+                }
+                continue;
+            };
+            let xml = parse(bytes)?;
+            for n in xml.descendants().filter(|n| n.has_tag_name((STYLENS, "style"))) {
+                let Some(name) = n.attribute((STYLENS, "name")) else {
+                    continue;
+                };
+                if let Some(f) = n
+                    .children()
+                    .find(|c| c.has_tag_name((STYLENS, "text-properties")))
+                {
+                    styles.insert(
+                        name.to_owned(),
+                        Font {
+                            bold: f.attribute((FONS, "font-weight")).map(|v| v == "bold"),
+                            italic: f.attribute((FONS, "font-style")).map(|v| v == "italic"),
+                            size: f
+                                .attribute((FONS, "font-size"))
+                                .and_then(|v| convert("cssToPoint", v)),
+                            colour: f
+                                .attribute((FONS, "color"))
+                                .and_then(|v| v.strip_prefix('#'))
+                                .filter(|c| c.len() == 6)
+                                .map(str::to_owned),
+                            ..Font::default()
+                        },
+                    );
+                }
+            }
+            if key == "styles.xml" {
+                continue;
+            }
+            for n in xml.descendants() {
+                if n.has_tag_name((TEXTNS, "section")) {
+                    d.section();
+                    continue;
+                }
+                if !n.has_tag_name((TEXTNS, "p")) && !n.has_tag_name((TEXTNS, "h")) {
+                    continue;
+                }
+                if d.sections.is_empty() {
+                    d.section();
+                }
+                let p = d
+                    .sections
+                    .last_mut()
+                    .ok_or_else(|| invalid("missing section"))?
+                    .paragraph();
+                if n.has_tag_name((TEXTNS, "h")) {
+                    p.style = Some(format!(
+                        "Heading{}",
+                        n.attribute((TEXTNS, "outline-level")).unwrap_or("1")
+                    ))
+                }
+                for c in n.descendants() {
+                    if c.ancestors()
+                        .find(|a| a.has_tag_name((TEXTNS, "p")) || a.has_tag_name((TEXTNS, "h")))
+                        != Some(n)
+                    {
+                        continue;
+                    }
+                    let spaces;
+                    let text = if c.is_text() {
+                        c.text().unwrap_or_default()
+                    } else if c.has_tag_name((TEXTNS, "s")) {
+                        let count = c
+                            .attribute((TEXTNS, "c"))
+                            .unwrap_or("1")
+                            .parse::<usize>()
+                            .map_err(|_| invalid("invalid space count"))?;
+                        if count == 0 || count > left {
+                            return Err(invalid("ODT space limit"));
+                        }
+                        spaces = " ".repeat(count);
+                        &spaces
+                    } else if c.has_tag_name((TEXTNS, "tab")) {
+                        "\t"
+                    } else if c.has_tag_name((TEXTNS, "line-break")) {
+                        "\n"
+                    } else {
+                        continue;
+                    };
+                    left = left
+                        .checked_sub(text.len())
+                        .ok_or_else(|| invalid("ODT text limit"))?;
+                    let font = c
+                        .ancestors()
+                        .filter_map(|a| a.attribute((TEXTNS, "style-name")))
+                        .find_map(|k| styles.get(k))
+                        .cloned()
+                        .unwrap_or_default();
+                    p.push(text, font);
+                }
+            }
+        }
+        Ok(d)
+    }
+}
