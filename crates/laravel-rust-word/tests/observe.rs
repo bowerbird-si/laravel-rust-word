@@ -310,6 +310,41 @@ fn counts(t: &Template) -> io::Result<V> {
 }
 fn observe(v: &V) -> io::Result<V> {
     let mut d = Document::default();
+    let config = &v["config"];
+    let set = &mut d.settings;
+    d.editing = v["editing"].as_str().map(String::from);
+    set.zoom = config["zoom"].as_u64().unwrap_or_default() as u16;
+    set.zoom_mode = s(&config["zoomMode"]).into();
+    set.compatibility = config["compatibility"].as_u64().unwrap_or_default() as u16;
+    set.mirror_margins = config["mirrorMargins"].as_bool();
+    set.auto_hyphenation = config["autoHyphenation"].as_bool();
+    set.do_not_hyphenate_caps = config["doNotHyphenateCaps"].as_bool();
+    set.hide_spelling_errors = config["hideSpellingErrors"] == true;
+    set.hide_grammatical_errors = config["hideGrammaticalErrors"] == true;
+    set.track_revisions = config["trackRevisions"] == true;
+    set.do_not_track_moves = config["doNotTrackMoves"] == true;
+    set.do_not_track_formatting = config["doNotTrackFormatting"] == true;
+    set.even_and_odd_headers = config["evenAndOddHeaders"] == true;
+    set.book_fold_printing = config["bookFoldPrinting"] == true;
+    set.update_fields = config["updateFields"] == true;
+    set.decimal_symbol = s(&config["decimalSymbol"]).into();
+    set.list_separator = s(&config["listSeparator"]).into();
+    set.hyphenation_zone = config["hyphenationZone"].as_u64().map(|n| n as u32);
+    set.consecutive_hyphen_limit = config["consecutiveHyphenLimit"].as_u64().map(|n| n as u32);
+    set.spelling = s(&config["spelling"]).into();
+    set.grammar = s(&config["grammar"]).into();
+    set.language = std::array::from_fn(|i| s(&config["language"][i]).into());
+    let view = &config["view"];
+    if view.is_object() {
+        set.view = Some(laravel_rust_word::RevisionView {
+            markup: view["markup"] == true,
+            comments: view["comments"] == true,
+            ins_del: view["insDel"] == true,
+            formatting: view["formatting"] == true,
+            ink_annotations: view["inkAnnotations"] == true,
+        });
+    }
+
     let f = &v["info"];
     let p = &mut d.properties;
     p.title = s(&f["title"]).into();
@@ -542,7 +577,12 @@ fn observe(v: &V) -> io::Result<V> {
             _ => Document::from_docx(&data)?,
         };
         if v["inspect"].is_array() {
-            meta["inspect"] = json!({"DocInfo.Title":doc.properties.title,"DocInfo.Creator":doc.properties.creator,"DocInfo.Subject":doc.properties.subject});
+            let zoom = if v["read"] == "Word2007" {
+                json!(doc.settings.zoom.to_string())
+            } else {
+                json!(100)
+            };
+            meta["inspect"] = json!({"Settings.Zoom":zoom,"DocInfo.Title":doc.properties.title,"DocInfo.Creator":doc.properties.creator,"DocInfo.Subject":doc.properties.subject});
         }
         meta["read"] = json!(
             doc.sections
@@ -569,7 +609,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid shading pattern"{"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if matches!(e.to_string().as_str(),"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

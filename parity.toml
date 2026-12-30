@@ -589,3 +589,17 @@ upstream = "Template block cloning with custom delimiters"
 status = "diverged"
 reason = "PHP doesn't clone a block when the delimiters have a special meaning in a pattern, such as [[; we do."
 core = false
+
+[[ability]]
+id = "required-zoom-percent"
+upstream = "Word2007 required-zoom-percent"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_Zoom requires a percentage even for named presets."
+core = false
+
+[[ability]]
+id = "document-settings-order"
+upstream = "Word2007 document-settings-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use the CT_Settings element sequence."
+core = false

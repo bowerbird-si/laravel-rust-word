@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod settings;
+pub use settings::{RevisionView, Settings};
 mod metadata;
 mod preserve;
 pub use metadata::{Properties, Property};

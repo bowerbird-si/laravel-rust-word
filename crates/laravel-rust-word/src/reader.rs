@@ -109,6 +109,7 @@ impl Document {
     pub fn from_docx_with_limits(bytes: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
         let t = Template::open_package(bytes, false, limits)?;
         let mut d = Document::default();
+        d.settings.read(t.parts.get("word/settings.xml"))?;
         d.properties.read(t.parts.get("docProps/core.xml"))?;
         d.properties.read(t.parts.get("docProps/app.xml"))?;
         let xml = parse(&t.parts[&t.stories[0]])?;

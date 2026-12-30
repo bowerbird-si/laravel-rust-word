@@ -3,6 +3,8 @@ use crate::Table;
 /// PhpWord document. Start with `Document::default()`.
 #[derive(Default, Debug, Clone)]
 pub struct Document {
+    /// Editing and display preferences.
+    pub settings: crate::Settings,
     /// Descriptive metadata.
     pub properties: crate::Properties,
     /// Named sequences in registration order.

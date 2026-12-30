@@ -211,19 +211,14 @@ impl Document {
         let mut types = TYPESSTART.to_owned();
         self.properties.write(&mut parts, &mut types)?;
         let mut rels = RELSSTART.to_owned() + &relation("styles", "styles", "styles.xml");
-        if let Some(mode) = &self.editing {
-            if !matches!(
-                mode.as_str(),
-                "none" | "readOnly" | "comments" | "trackedChanges" | "forms"
-            ) {
-                return Err(invalid("invalid editing mode"));
-            }
-            rels.push_str(&relation("settings", "settings", "settings.xml"));
-            types.push_str(&format!(
-                r#"<Override PartName="/word/settings.xml" ContentType="{CONTENTTYPE}settings+xml"/>"#
-            ));
-            parts.insert("word/settings.xml".into(),format!(r#"<w:settings xmlns:w="{WORDNS}"><w:documentProtection w:edit="{mode}" w:enforcement="1"/></w:settings>"#).into_bytes());
-        }
+        rels.push_str(&relation("settings", "settings", "settings.xml"));
+        types.push_str(&format!(
+            r#"<Override PartName="/word/settings.xml" ContentType="{CONTENTTYPE}settings+xml"/>"#
+        ));
+        parts.insert(
+            "word/settings.xml".into(),
+            self.settings.xml(self.editing.as_deref())?,
+        );
         let mut styles = STYLESSTART.to_owned();
         for (name, f) in &self.fonts {
             styles.push_str(r#"<w:style w:type="character" w:styleId=""#);
