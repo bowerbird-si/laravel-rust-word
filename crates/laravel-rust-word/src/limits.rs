@@ -1,4 +1,4 @@
-//! Package-scoped limits. Callers may lower the built-in ceilings.
+//! Package-scoped limits. Zero selects defaults. Larger values stop at the hard ceilings.
 use std::{fmt, io};
 /// A threshold exceeded while loading a package. Inspect the inner error of an I/O failure.
 #[derive(Debug)]
@@ -17,49 +17,57 @@ impl std::error::Error for LimitError {}
 pub(crate) fn limit(resource: &'static str, threshold: usize) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, LimitError { resource, threshold })
 }
-/// Package budgets in bytes and entry count. Zero uses the built-in ceiling.
+/// Package budgets in bytes and entry count. Zero uses the default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PackageLimits {
     /// Maximum nesting depth (ceiling 128).
     pub depth: usize,
     /// Maximum attributes per element (ceiling 256).
     pub attributes: usize,
-    /// Maximum relationships per package (ceiling 100_000).
+    /// Maximum relationships per package (ceiling 400_000).
     pub relationships: usize,
-    /// Maximum nodes (500,000 in XML and 150,000 in the document model).
+    /// Maximum nodes (one million XML nodes by default).
     pub nodes: usize,
-    /// Imported text and copied metadata (ceiling 32 MiB).
+    /// Maximum imported model nodes.
+    pub model_nodes: usize,
+    /// Total pixels across unique images.
+    pub document_pixels: usize,
+    /// Imported text and copied metadata (ceiling 128 MiB).
     pub text_bytes: usize,
-    /// Maximum bytes per image (ceiling 16 << 20).
+    /// Maximum bytes per image (ceiling 64 << 20).
     pub image_bytes: usize,
-    /// Maximum pixels per document (ceiling 32_000_000).
+    /// Maximum pixels per image.
     pub pixels: usize,
     /// Maximum serialized output bytes (ceiling 128 << 20).
     pub output_bytes: usize,
-    /// Input stream size, at most 32 MiB.
+    /// Input stream size, at most 128 MiB.
     pub input_bytes: usize,
-    /// Maximum expanded bytes in one entry, at most 32 MiB.
+    /// Maximum expanded bytes in one entry, at most 128 MiB.
     pub entry_bytes: usize,
-    /// Cumulative expanded bytes, at most 128 MiB.
+    /// Cumulative expanded bytes, at most 512 MiB.
     pub expanded_bytes: usize,
-    /// Directory entry count, at most 4096.
+    /// Directory entry count, at most 16384.
     pub entries: usize,
 }
 impl PackageLimits {
     pub(crate) fn effective(self) -> Self {
+        let choose = |v: usize, d: usize, m: usize| if v == 0 { d } else { v.min(m) };
         let cap = |v: usize, max: usize| if v == 0 { max } else { v.min(max) };
         Self {
-            input_bytes: cap(self.input_bytes, 32 << 20),
-            entry_bytes: cap(self.entry_bytes, 32 << 20),
-            expanded_bytes: cap(self.expanded_bytes, 128 << 20),
-            entries: cap(self.entries, 4096),
+            input_bytes: choose(self.input_bytes, 32 << 20, 128 << 20),
+            entry_bytes: choose(self.entry_bytes, 32 << 20, 128 << 20),
+            expanded_bytes: choose(self.expanded_bytes, 128 << 20, 512 << 20),
+            entries: choose(self.entries, 4096, 16384),
             depth: cap(self.depth, 128),
             attributes: cap(self.attributes, 256),
-            relationships: cap(self.relationships, 100_000),
-            nodes: cap(self.nodes, 500_000),
-            text_bytes: cap(self.text_bytes, 32 << 20),
-            image_bytes: cap(self.image_bytes, 16 << 20),
-            pixels: cap(self.pixels, 32_000_000),
+            relationships: choose(self.relationships, 100_000, 400000),
+            nodes: choose(self.nodes, 1_000_000, 4_000_000),
+            model_nodes: choose(self.model_nodes, 300_000, 1_000_000)
+                .min(choose(self.nodes, 1_000_000, 4_000_000)),
+            document_pixels: choose(self.document_pixels, 250_000_000, 500_000_000),
+            text_bytes: choose(self.text_bytes, 32 << 20, 128 << 20),
+            image_bytes: choose(self.image_bytes, 16 << 20, 64 << 20),
+            pixels: choose(self.pixels, 50_000_000, 100_000_000),
             output_bytes: cap(self.output_bytes, 128 << 20),
         }
     }
@@ -75,8 +83,7 @@ pub(crate) struct Budget {
 }
 impl Budget {
     pub fn new(limits: PackageLimits) -> Self {
-        let mut limits = limits.effective();
-        limits.nodes = limits.nodes.min(150_000);
+        let limits = limits.effective();
         Self {
             limits,
             text_left: limits.text_bytes,
@@ -84,8 +91,8 @@ impl Budget {
         }
     }
     pub fn charge(&mut self, nodes: usize, text: usize) -> io::Result<()> {
-        if nodes > self.limits.nodes - self.nodes {
-            return Err(limit("nodes", self.limits.nodes));
+        if nodes > self.limits.model_nodes - self.nodes {
+            return Err(limit("model nodes", self.limits.model_nodes));
         }
         self.text_left = self
             .text_left
@@ -100,28 +107,26 @@ impl Budget {
         frame: crate::Frame,
         optional: bool,
     ) -> io::Result<Option<crate::Picture>> {
-        self.charge(1, raw.len())?;
+        self.charge(1, 0)?;
         let pic = if let Some(v) = self.images.get(raw) {
             v.clone()
         } else {
-            let mut l = self.limits;
-            if self.pixels >= l.pixels {
-                return Err(limit("pixels", l.pixels));
-            }
-            l.pixels -= self.pixels;
+            let l = self.limits;
             let pic = match crate::Picture::with_limits(raw, Default::default(), l) {
                 Ok(pic) => Some(pic),
                 Err(e) if !optional || e.get_ref().is_some_and(|e| e.is::<LimitError>()) => return Err(e),
                 Err(_) => None,
             };
+            if let Some(p) = &pic {
+                if p.pixels() > l.document_pixels - self.pixels {
+                    return Err(limit("document pixels", l.document_pixels));
+                }
+                self.pixels += p.pixels();
+            }
             self.images.insert(raw.to_vec(), pic.clone());
             pic
         };
         if let Some(mut pic) = pic {
-            self.pixels += pic.pixels();
-            if self.pixels > self.limits.pixels {
-                return Err(limit("pixels", self.limits.pixels));
-            }
             pic.frame = frame;
             Ok(Some(pic))
         } else {

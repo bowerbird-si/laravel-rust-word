@@ -51,7 +51,7 @@ impl Picture {
     pub fn new(data: &[u8], frame: Frame) -> io::Result<Self> {
         Self::with_limits(data, frame, Default::default())
     }
-    /// Validate a picture with lower byte and pixel ceilings.
+    /// Validate a picture with configurable byte and pixel ceilings.
     pub fn with_limits(data: &[u8], frame: Frame, limits: crate::PackageLimits) -> io::Result<Self> {
         let limits = limits.effective();
         if data.len() > limits.image_bytes {
@@ -70,7 +70,7 @@ impl Picture {
         }
         let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
         let mut limits = image::Limits::default();
-        limits.max_alloc = Some(256 << 20);
+        limits.max_alloc = Some((256 << 20).max(8 * u64::from(width) * u64::from(height)));
         reader.limits(limits);
         reader.decode().map_err(|_| invalid("invalid image data"))?;
         Ok(Self {
@@ -153,21 +153,33 @@ pub(crate) struct Media {
     index: usize,
     bytes: usize,
     items: Vec<(String, Picture)>,
+    targets: std::collections::HashMap<Arc<[u8]>, String>,
 }
 impl Story {
     pub fn picture(&mut self, x: &mut String, p: &Picture) -> io::Result<()> {
         let media = &mut self.media;
-        if media.index >= 4090 || p.data.len() > MAX - media.bytes {
+        if media.index >= 300000 {
             return Err(invalid("media limit"));
         }
         media.index += 1;
-        media.bytes += p.data.len();
+
         let id = format!("picture{}", media.index);
-        let target = format!("media/{id}.{}", p.kind);
+        let target = if let Some(target) = media.targets.get(&p.data) {
+            target.clone()
+        } else {
+            if p.data.len() > MAX - media.bytes {
+                return Err(invalid("media limit"));
+            }
+            media.bytes += p.data.len();
+            let target = format!("media/{id}.{}", p.kind);
+            media.targets.insert(p.data.clone(), target.clone());
+            media.items.push((target.clone(), p.clone()));
+            target
+        };
         self.rels.push_str(&format!(
             r#"<Relationship Id="{id}" Type="{RELNS}/image" Target="{target}"/>"#
         ));
-        media.items.push((target, p.clone()));
+
         let mut frame = p.frame.clone();
         (frame.width, frame.height) = p.dimensions();
         if p.watermark {

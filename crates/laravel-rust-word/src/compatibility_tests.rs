@@ -192,7 +192,7 @@ fn document_limits() -> std::io::Result<()> {
         Document::from_docx_with_limits(
             b,
             PackageLimits {
-                pixels: 64,
+                pixels: 63,
                 ..Default::default()
             }
         )

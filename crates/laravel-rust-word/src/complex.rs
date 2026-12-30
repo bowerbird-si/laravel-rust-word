@@ -18,7 +18,7 @@ impl Template {
     pub(crate) fn patch_main(&mut self, range: Range<usize>, fragment: &str) -> io::Result<()> {
         let key = &self.stories[0];
         let src = &self.parts[key];
-        if src.len() - range.len() + fragment.len() > 32 << 20
+        if src.len() - range.len() + fragment.len() > self.limits.entry_bytes
             || self.parts.values().map(Vec::len).sum::<usize>() - range.len() + fragment.len() > MAX
         {
             return Err(invalid("replacement limit"));

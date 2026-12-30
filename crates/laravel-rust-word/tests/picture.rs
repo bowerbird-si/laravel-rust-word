@@ -20,7 +20,8 @@ fn picture_stories() -> std::io::Result<()> {
         ..Paragraph::default()
     });
     let mut zip = zip::ZipArchive::new(Cursor::new(d.docx()?))?;
-    for (name, i) in [("document", 1), ("header1", 2)] {
+    assert!(zip.by_name("word/media/picture2.png").is_err());
+    for (name, i) in [("document", 1), ("header1", 1)] {
         let mut xml = String::new();
         zip.by_name(&format!("word/{name}.xml"))?
             .read_to_string(&mut xml)?;

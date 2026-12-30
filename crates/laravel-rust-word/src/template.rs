@@ -7,7 +7,7 @@ use std::{
     io::{self, Cursor, Read},
     ops::Range,
 };
-const ENTRY: usize = 32 << 20;
+
 pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Parts> {
     use crate::limits::limit;
     let limits = limits.effective();
@@ -39,6 +39,7 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
     let mut parts = Parts::new();
     let mut seen = HashSet::new();
     let mut left = limits.expanded_bytes;
+
     let (mut nodes, mut rels) = (0, 0);
     for i in 0..zip.len() {
         let mut f = zip.by_index(i)?;
@@ -97,29 +98,56 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
                     }
                 }
             }
-        } else if key.starts_with("word/media/") || key.starts_with("pictures/") {
-            if buf.len() > limits.image_bytes {
-                return Err(limit("image bytes", limits.image_bytes));
-            }
-            if let Ok((w, h)) = image::ImageReader::new(std::io::Cursor::new(&buf))
-                .with_guessed_format()?
-                .into_dimensions()
-                && u64::from(w) * u64::from(h) > limits.pixels as u64
-            {
-                return Err(limit("pixels", limits.pixels));
-            }
         }
         parts.insert(name, buf);
     }
+    check_media(&parts, limits)?;
     Ok(parts)
+}
+
+pub(crate) fn check_media(parts: &Parts, limits: crate::PackageLimits) -> io::Result<()> {
+    use crate::limits::limit;
+    let mut pixels = 0;
+    let mut media = HashSet::new();
+    for (name, buf) in parts {
+        let key = name.to_ascii_lowercase();
+        if key.starts_with("word/media/") || key.starts_with("pictures/") {
+            if buf.len() > limits.image_bytes {
+                return Err(limit("image bytes", limits.image_bytes));
+            }
+            if media.insert(buf.as_slice())
+                && let Ok((w, h)) = image::ImageReader::new(std::io::Cursor::new(buf))
+                    .with_guessed_format()?
+                    .into_dimensions()
+            {
+                let size = u64::from(w) * u64::from(h);
+                if size > limits.pixels as u64 {
+                    return Err(limit("pixels", limits.pixels));
+                }
+                if size as usize > limits.document_pixels - pixels {
+                    return Err(limit("document pixels", limits.document_pixels));
+                }
+                pixels += size as usize;
+            }
+        }
+    }
+    Ok(())
 }
 pub(crate) fn parse(b: &[u8]) -> io::Result<roxmltree::Document<'_>> {
     let s = std::str::from_utf8(b).map_err(|_| invalid("expected UTF-8 XML"))?;
-    crate::limits::preflight(s, crate::PackageLimits::default().effective(), false)?;
+    crate::limits::preflight(
+        s,
+        crate::PackageLimits {
+            nodes: 4_000_000,
+            ..Default::default()
+        }
+        .effective(),
+        false,
+    )?;
     let doc = roxmltree::Document::parse_with_options(
         s,
         roxmltree::ParsingOptions {
-            nodes_limit: 1_000_000,
+            nodes_limit: 4_000_001,
             ..Default::default()
         },
     )
@@ -151,9 +179,9 @@ struct Span<'a> {
     group: usize,
     prefix: &'a str,
 }
-fn append(out: &mut String, s: &str) -> io::Result<()> {
-    if s.len() > ENTRY.saturating_sub(out.len()) {
-        return Err(invalid("story exceeds 32 MiB"));
+fn append(max: usize, out: &mut String, s: &str) -> io::Result<()> {
+    if s.len() > max.saturating_sub(out.len()) {
+        return Err(crate::limits::limit("entry bytes", max));
     }
     out.push_str(s);
     Ok(())
@@ -319,7 +347,7 @@ impl Template {
                     continue;
                 }
                 let Some(value) = visit(name) else { continue };
-                if value.len() > ENTRY {
+                if value.len() > self.limits.entry_bytes {
                     return Err(invalid("replacement too large"));
                 }
                 while base + nodes[k].text.len() <= a {
@@ -332,7 +360,11 @@ impl Template {
                     cursor = 0
                 }
                 if !changed {
-                    append(&mut output, &xml[source..nodes[k].range.start])?;
+                    append(
+                        self.limits.entry_bytes,
+                        &mut output,
+                        &xml[source..nodes[k].range.start],
+                    )?;
                     source = nodes[k].range.end;
                     changed = true
                 }
@@ -340,6 +372,7 @@ impl Template {
                 let prefix = nodes[k].prefix;
                 if picture {
                     append(
+                        self.limits.entry_bytes,
                         &mut output,
                         &format!(r#"</{prefix}t>{value}<{prefix}t xml:space="preserve">"#),
                     )?;
@@ -352,20 +385,25 @@ impl Template {
                     {
                         if i > 0 {
                             append(
+                                self.limits.entry_bytes,
                                 &mut output,
                                 &format!(r#"</{prefix}t><{prefix}br/><{prefix}t xml:space="preserve">"#),
                             )?
                         }
                         literal(&mut output, line)?;
-                        if output.len() > ENTRY {
-                            return Err(invalid("story exceeds 32 MiB"));
+                        if output.len() > self.limits.entry_bytes {
+                            return Err(crate::limits::limit("entry bytes", self.limits.entry_bytes));
                         }
                     }
                 }
                 while base + nodes[k].text.len() < at {
                     base += nodes[k].text.len();
                     k += 1;
-                    append(&mut output, &xml[source..nodes[k].range.start])?;
+                    append(
+                        self.limits.entry_bytes,
+                        &mut output,
+                        &xml[source..nodes[k].range.start],
+                    )?;
                     source = nodes[k].range.end;
                 }
                 cursor = at - base;
@@ -377,7 +415,7 @@ impl Template {
         if source == 0 {
             return Ok(None);
         }
-        append(&mut output, &xml[source..])?;
+        append(self.limits.entry_bytes, &mut output, &xml[source..])?;
         parse(output.as_bytes())?;
         Ok(Some(output.into_bytes()))
     }
@@ -432,7 +470,11 @@ impl Template {
             .unwrap_or(name);
         let expanded;
         let value = if limit > 0 {
-            expanded = finite_value(value, &format!("{}{key}{}", self.left, self.right))?;
+            expanded = finite_value(
+                self.limits.entry_bytes,
+                value,
+                &format!("{}{key}{}", self.left, self.right),
+            )?;
             &expanded
         } else {
             value
@@ -481,7 +523,7 @@ impl Template {
         let doc = parse(data)?;
         let xml = doc.input_text();
         let unit = &xml[inner.clone()];
-        let remaining = ENTRY - (data.len() - outer.len());
+        let remaining = self.limits.entry_bytes.saturating_sub(data.len() - outer.len());
         if count > 1_000_000 || unit.len().saturating_mul(count) > remaining {
             return Err(invalid("clone expansion limit"));
         }
@@ -512,20 +554,20 @@ impl Template {
             return Err(invalid("clone node limit"));
         }
         let mut result = String::new();
-        append(&mut result, &xml[..outer.start])?;
+        append(self.limits.entry_bytes, &mut result, &xml[..outer.start])?;
         if !unit.is_empty() {
             for i in 1..=count {
                 let mut start = 0;
                 let suffix = format!("#{i}");
                 for &pos in &positions {
-                    append(&mut result, &unit[start..pos])?;
-                    append(&mut result, &suffix)?;
+                    append(self.limits.entry_bytes, &mut result, &unit[start..pos])?;
+                    append(self.limits.entry_bytes, &mut result, &suffix)?;
                     start = pos
                 }
-                append(&mut result, &unit[start..])?
+                append(self.limits.entry_bytes, &mut result, &unit[start..])?
             }
         }
-        append(&mut result, &xml[outer.end..])?;
+        append(self.limits.entry_bytes, &mut result, &xml[outer.end..])?;
         parse(result.as_bytes())?;
         self.parts.insert(key.clone(), result.into_bytes());
         Ok(())
@@ -592,7 +634,7 @@ impl Template {
             return Ok(());
         };
         let data = &self.parts[&self.stories[0]];
-        if rows.len() > 1_000_000 || inner.len().saturating_mul(rows.len()) > ENTRY {
+        if rows.len() > 1_000_000 || inner.len().saturating_mul(rows.len()) > self.limits.entry_bytes {
             return Err(invalid("block expansion limit"));
         }
         let doc = parse(data)?;
@@ -624,7 +666,11 @@ impl Template {
             let rendered = self.scan(unit.as_bytes(), false, |k| values.get(k).copied())?;
             let copy = rendered.as_deref().unwrap_or(unit.as_bytes());
             let xml = std::str::from_utf8(copy).map_err(|_| invalid("invalid block"))?;
-            append(&mut result, &xml[start.len()..xml.len() - end.len()])?;
+            append(
+                self.limits.entry_bytes,
+                &mut result,
+                &xml[start.len()..xml.len() - end.len()],
+            )?;
         }
         self.patch_main(outer, &result)
     }
@@ -732,7 +778,7 @@ impl Template {
             let src = &self.parts[name];
             let doc = parse(src)?;
             let result = transform(doc.input_text())?;
-            if result.len() > ENTRY {
+            if result.len() > self.limits.entry_bytes {
                 return Err(invalid("transformed part limit"));
             }
             size = size - src.len() + result.len();
@@ -749,11 +795,11 @@ impl Template {
     }
 }
 
-fn finite_value(value: &str, marker: &str) -> io::Result<String> {
+fn finite_value(max: usize, value: &str, marker: &str) -> io::Result<String> {
     let mut out = String::new();
     let mut chars = value.chars().peekable();
     while let Some(c) = chars.next() {
-        if out.len() >= ENTRY {
+        if out.len() >= max {
             return Err(invalid("finite value limit"));
         }
         if c != '\\' && c != '$' {
@@ -779,7 +825,7 @@ fn finite_value(value: &str, marker: &str) -> io::Result<String> {
         }
         chars = rest;
         if first == '0' && second.unwrap_or('0') == '0' {
-            append(&mut out, marker)?;
+            append(max, &mut out, marker)?;
         }
     }
     Ok(out)

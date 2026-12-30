@@ -155,12 +155,12 @@ impl Template {
             let target = if let Some(v) = media.get(&dir) {
                 String::clone(v)
             } else {
-                let target = (1..=4097)
+                let target = (1..=self.limits.entries + 1)
                     .map(|i| format!("media/image{i}.{kind}"))
                     .find(|n| !next.contains_key(&format!("{dir}{n}")))
                     .ok_or_else(|| invalid("media part limit"))?;
                 total += image.len();
-                if total > MAX {
+                if total > self.limits.expanded_bytes {
                     return Err(invalid("package limit"));
                 }
                 media.insert(dir.clone(), target.clone());
@@ -190,13 +190,17 @@ impl Template {
                 Some(v.as_str())
             })? {
                 total = total - self.parts[story].len() + b.len();
-                if total > MAX {
+                if total > self.limits.expanded_bytes {
                     return Err(invalid("package limit"));
                 }
                 next.insert(story.clone(), b);
             }
         }
-        if next.len() > 4096 || next.values().map(Vec::len).sum::<usize>() > MAX {
+        crate::template::check_media(&next, self.limits)?;
+        if next.len() > self.limits.entries
+            || next.values().any(|b| b.len() > self.limits.entry_bytes)
+            || next.values().map(Vec::len).sum::<usize>() > self.limits.expanded_bytes
+        {
             return Err(invalid("package limit"));
         }
         self.parts = next;
