@@ -14,9 +14,9 @@ fn picture_stories() -> std::io::Result<()> {
     assert!(Picture::new(&raw[..10], Frame::default()).is_err());
     let mut d = Document::default();
     let s = d.section();
-    s.paragraph().picture = Some(picture.clone());
+    s.paragraph().picture = Some(Box::new(picture.clone()));
     s.header.push(Paragraph {
-        picture: Some(picture),
+        picture: Some(Box::new(picture)),
         ..Paragraph::default()
     });
     let mut zip = zip::ZipArchive::new(Cursor::new(d.docx()?))?;

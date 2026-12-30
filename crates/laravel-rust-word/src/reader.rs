@@ -5,13 +5,6 @@ pub(crate) fn clean_text(mut s: String) -> String {
     s.retain(|c| matches!(c, '\t' | '\n' | '\r') || c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'));
     s
 }
-pub(crate) fn optional_picture(raw: &[u8]) -> io::Result<Option<Picture>> {
-    match Picture::new(raw, Frame::default()) {
-        Ok(p) => Ok(Some(p)),
-        Err(e) if e.get_ref().is_some_and(|e| e.is::<crate::LimitError>()) => Err(e),
-        Err(_) => Ok(None),
-    }
-}
 const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 fn on(v: Option<&str>) -> bool {
     !matches!(v, Some("0" | "off" | "false"))
@@ -129,7 +122,7 @@ impl Document {
         Ok(names)
     }
 }
-use crate::{Atom, Cell, Frame, Link, Note, Picture, Revision, Ruby, Table, TextBox, parts::RELNS};
+use crate::{Atom, Cell, Frame, Link, Note, Revision, Ruby, Table, TextBox, parts::RELNS};
 use roxmltree::Node;
 use std::collections::HashMap;
 /// Read options for a Word2007 package.
@@ -192,21 +185,17 @@ type Refs = HashMap<String, Ref>;
 struct Input<'a> {
     t: &'a Template,
     skip: bool,
-    budget: usize,
+    budget: crate::limits::Budget,
     comments: HashMap<String, crate::Comment>,
     notes: HashMap<(String, String), Vec<crate::Run>>,
 }
 impl<'a> Input<'a> {
     fn charge(&mut self, n: usize) -> io::Result<()> {
-        self.budget = self
-            .budget
-            .checked_sub(n)
-            .ok_or_else(|| invalid("story budget"))?;
-        Ok(())
+        self.budget.charge(0, n)
     }
     fn part(&mut self, name: &str) -> io::Result<(roxmltree::Document<'a>, Refs)> {
         let data = self.t.parts.get(name).ok_or_else(|| invalid("missing story"))?;
-        self.charge(data.len())?;
+        self.budget.charge(1, 0)?;
         let doc = parse(data)?;
         let mut refs = HashMap::new();
         let (dir, leaf) = name
@@ -316,6 +305,7 @@ impl<'a> Input<'a> {
         Ok(out)
     }
     fn block(&mut self, n: Node<'_, '_>, refs: &Refs, out: &mut Vec<Paragraph>) -> io::Result<()> {
+        self.budget.charge(1, 0)?;
         match n.tag_name().name() {
             "p" => {
                 let mut p = self.paragraph(n, refs, true)?;
@@ -367,7 +357,7 @@ impl<'a> Input<'a> {
                     table.rows.push(cells);
                 }
                 out.push(Paragraph {
-                    table: Some(table),
+                    table: Some(Box::new(table)),
                     ..Default::default()
                 });
             }
@@ -420,6 +410,19 @@ impl<'a> Input<'a> {
                 continue;
             }
             let f = read_font(item);
+            let names = [
+                f.style.as_deref().unwrap_or_default(),
+                f.name.as_deref().unwrap_or_default(),
+                &f.lang,
+                f.vertical.as_deref().unwrap_or_default(),
+                f.highlight.as_deref().unwrap_or_default(),
+                f.underline.as_deref().unwrap_or_default(),
+                f.colour.as_deref().unwrap_or_default(),
+            ];
+            if names.iter().any(|s| s.chars().count() > 255) {
+                return Err(crate::limits::limit("format name", 255));
+            }
+            let cost = names.iter().map(|s| s.len()).sum::<usize>();
             let link = item.ancestors().find(|v| v.has_tag_name((WORDNS, "hyperlink")));
             let rev = item
                 .ancestors()
@@ -428,6 +431,7 @@ impl<'a> Input<'a> {
                 .into_iter()
                 .filter(|v| v.tag_name().namespace() == Some(WORDNS))
             {
+                self.budget.charge(1, cost + c.text().map_or(0, str::len))?;
                 let text = match c.tag_name().name() {
                     "t" | "delText" => c.text().unwrap_or_default(),
                     "tab" => "\t",
@@ -447,7 +451,7 @@ impl<'a> Input<'a> {
                     }
                     "ruby" => {
                         let text = |tag: &str| child(c, tag).map(|v| content(v, WORDNS)).unwrap_or_default();
-                        p.ruby = Some(Ruby {
+                        p.ruby = Some(Box::new(Ruby {
                             base: text("rubyBase"),
                             annotation: text("rt"),
                             alignment: child(c, "rubyPr")
@@ -455,19 +459,27 @@ impl<'a> Input<'a> {
                                 .map(|v| value(v, "val").into())
                                 .unwrap_or_default(),
                             ..Default::default()
-                        });
+                        }));
                         continue;
                     }
                     "footnoteReference" | "endnoteReference" if allow_notes => {
                         let kind = c.tag_name().name().trim_end_matches("Reference");
-                        let Some(runs) = self.notes.remove(&(kind.into(), value(c, "id").into())) else {
+                        let Some(runs) = self.notes.get(&(kind.into(), value(c, "id").into())) else {
                             continue;
                         };
                         p.push("", Font::default());
                         if let Some(r) = p.runs.last_mut() {
+                            self.budget.charge(
+                                runs.len(),
+                                runs.iter()
+                                    .map(|r| {
+                                        r.text.len() + r.link.as_ref().map_or(0, |l| l.target.len()) + 512
+                                    })
+                                    .sum(),
+                            )?;
                             r.note = Some(Box::new(Note {
                                 endnote: kind == "endnote",
-                                runs,
+                                runs: runs.clone(),
                                 style: None,
                             }));
                         }
@@ -512,8 +524,8 @@ impl<'a> Input<'a> {
                             let Some(raw) = self.t.parts.get(&rel.target) else {
                                 continue;
                             };
-                            self.charge(raw.len())?;
-                            let Some(mut pic) = optional_picture(raw)? else {
+
+                            let Some(mut pic) = self.budget.picture(raw, Frame::default(), true)? else {
                                 p.skipped_image = true;
                                 continue;
                             };
@@ -526,7 +538,7 @@ impl<'a> Input<'a> {
                                 })
                                 .unwrap_or_default()
                                 .into();
-                            p.picture = Some(pic);
+                            p.picture = Some(Box::new(pic));
                         }
                         continue;
                     }
@@ -537,30 +549,30 @@ impl<'a> Input<'a> {
                     if let Some(l) = link {
                         if let Some(dest) = l.attribute((WORDNS, "anchor")) {
                             self.charge(dest.len())?;
-                            r.link = Some(Link {
+                            r.link = Some(Box::new(Link {
                                 target: dest.into(),
                                 internal: true,
-                            });
+                            }));
                         } else if let Some(rel) = l
                             .attribute((RELNS, "id"))
                             .and_then(|id| refs.get(id))
                             .filter(|r| r.kind == "hyperlink" && r.external)
                         {
                             self.charge(rel.target.len())?;
-                            r.link = Some(Link {
+                            r.link = Some(Box::new(Link {
                                 target: rel.target.clone(),
                                 internal: false,
-                            });
+                            }));
                         }
                     }
                     r.link = r.link.take().filter(|l| l.destination().is_ok());
                     if let Some(v) = rev {
                         self.charge(value(v, "author").len() + value(v, "date").len())?;
-                        r.revision = Some(Revision {
+                        r.revision = Some(Box::new(Revision {
                             author: value(v, "author").into(),
                             date: v.attribute((WORDNS, "date")).map(String::from),
                             deleted: v.tag_name().name() == "del",
-                        });
+                        }));
                     }
                 }
             }
@@ -588,12 +600,12 @@ fn formatting(p: &mut Paragraph, pr: Node<'_, '_>) {
                 };
             }
             "numPr" => {
-                p.list = Some(crate::ListItem {
+                p.list = Some(Box::new(crate::ListItem {
                     level: child(c, "ilvl")
                         .and_then(|v| value(v, "val").parse().ok())
                         .unwrap_or_default(),
                     ..Default::default()
-                })
+                }))
             }
             "jc" => f.alignment = v.into(),
             "textAlignment" => f.text_alignment = v.into(),
@@ -633,7 +645,7 @@ impl ReadOptions {
         d.properties.read(t.parts.get("docProps/app.xml"))?;
         let mut source = Input {
             t: &t,
-            budget: crate::docx::MAX,
+            budget: crate::limits::Budget::new(self.limits),
             skip: self.skip_images,
             comments: HashMap::new(),
             notes: HashMap::new(),

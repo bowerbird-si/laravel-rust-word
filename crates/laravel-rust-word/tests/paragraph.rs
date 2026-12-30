@@ -5,7 +5,7 @@ use std::io::{Cursor, Read};
 fn paragraph_format() -> std::io::Result<()> {
     let mut d = Document::default();
     let p = d.section().text("Ink");
-    p.format = ParagraphFormat {
+    *p.format = ParagraphFormat {
         keep_next: true,
         alignment: "center".into(),
         line_height: Some(1.5),

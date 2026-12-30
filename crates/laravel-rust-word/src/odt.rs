@@ -1,6 +1,6 @@
 use crate::{
     Document, Font, convert,
-    docx::{MAX, invalid},
+    docx::invalid,
     odparts::*,
     template::{parse, unpack},
 };
@@ -99,7 +99,7 @@ impl Document {
             OdReader {
                 parts: &parts,
                 styles: &styles,
-                remaining: MAX,
+                budget: crate::limits::Budget::new(limits),
             }
             .read(xml.root_element(), &mut d)?;
         }
@@ -115,16 +115,9 @@ const XLINK: &str = "http://www.w3.org/1999/xlink";
 struct OdReader<'a> {
     styles: &'a HashMap<String, Font>,
     parts: &'a Parts,
-    remaining: usize,
+    budget: crate::limits::Budget,
 }
 impl OdReader<'_> {
-    fn charge(&mut self, n: usize) -> io::Result<()> {
-        self.remaining = self
-            .remaining
-            .checked_sub(n)
-            .ok_or_else(|| invalid("ODT content limit"))?;
-        Ok(())
-    }
     fn read(&mut self, root: Node<'_, '_>, d: &mut Document) -> io::Result<()> {
         let body = root
             .descendants()
@@ -159,9 +152,21 @@ impl OdReader<'_> {
         Ok(())
     }
     fn block(&mut self, n: Node<'_, '_>, s: &mut Section, level: Option<u8>) -> io::Result<()> {
+        self.budget.charge(1, 0)?;
         if n.has_tag_name((TABLE, "table")) {
             let mut table = Table::default();
-            for row in n.children().filter(|c| c.has_tag_name((TABLE, "table-row"))) {
+            fn rows<'a, 'b>(n: Node<'a, 'b>, out: &mut Vec<Node<'a, 'b>>) {
+                for c in n.children().filter(|c| c.tag_name().namespace() == Some(TABLE)) {
+                    match c.tag_name().name() {
+                        "table-row" => out.push(c),
+                        "table-header-rows" | "table-row-group" | "table-rows" => rows(c, out),
+                        _ => {}
+                    }
+                }
+            }
+            let mut all = Vec::new();
+            rows(n, &mut all);
+            for row in all {
                 let mut cells = Vec::new();
                 for c in row.children().filter(|v| v.has_tag_name((TABLE, "table-cell"))) {
                     let mut tmp = Section::default();
@@ -177,14 +182,15 @@ impl OdReader<'_> {
                 }
                 table.rows.push(cells);
             }
-            s.paragraph().table = Some(table);
+            s.paragraph().table = Some(Box::new(table));
             return Ok(());
         }
         if n.tag_name().namespace() != Some(TEXTNS) {
             return Ok(());
         }
         match n.tag_name().name() {
-            "section" | "list-item" | "list-header" => self.blocks(n, s, level)?,
+            "section" | "table-of-content" | "index-body" | "index-title" | "numbered-paragraph"
+            | "list-item" | "list-header" => self.blocks(n, s, level)?,
             "list" => {
                 let l = level.map_or(0, |v| v + 1);
                 if l > 8 {
@@ -207,10 +213,12 @@ impl OdReader<'_> {
                     );
                 }
                 p.page_break = name == "PB";
-                p.list = level.map(|level| ListItem {
-                    level,
-                    ..Default::default()
-                });
+                p.list = level
+                    .map(|level| ListItem {
+                        level,
+                        ..Default::default()
+                    })
+                    .map(Box::new);
                 self.inline(n, p, &Font::default(), None)?;
             }
             _ => {}
@@ -218,10 +226,16 @@ impl OdReader<'_> {
         Ok(())
     }
     fn push(&mut self, p: &mut Paragraph, f: &Font, l: Option<&Link>, text: &str) -> io::Result<()> {
-        self.charge(text.len() + 256 + l.map_or(0, |v| v.target.len()))?;
+        self.budget.charge(
+            1,
+            text.len()
+                + f.name.as_ref().map_or(0, String::len)
+                + f.lang.len()
+                + l.map_or(0, |v| v.target.len()),
+        )?;
         p.push(text, f.clone());
         if let Some(r) = p.runs.last_mut() {
-            r.link = l.cloned();
+            r.link = l.cloned().map(Box::new);
         }
         Ok(())
     }
@@ -240,7 +254,7 @@ impl OdReader<'_> {
                         .unwrap_or("1")
                         .parse::<usize>()
                         .map_err(|_| invalid("ODT spaces"))?;
-                    if count == 0 || count > 1 << 20 || count > self.remaining {
+                    if count == 0 || count > 1 << 20 || count > self.budget.text_left {
                         return Err(invalid("ODT space limit"));
                     }
                     return self.push(p, f, l, &" ".repeat(count));
@@ -299,13 +313,12 @@ impl OdReader<'_> {
             if n.has_tag_name((DRAW, "image"))
                 && let Some(b) = self.parts.get(key)
             {
-                self.charge(b.len())?;
-                p.picture = crate::reader::optional_picture(b)?;
+                p.picture = self.budget.picture(b, Default::default(), true)?.map(Box::new);
             }
             if n.has_tag_name((DRAW, "object"))
                 && let Some(b) = self.parts.get(&format!("{key}/content.xml"))
             {
-                self.charge(b.len())?;
+                self.budget.charge(1, b.len())?;
                 od_math(parse(b)?.root_element(), p);
             }
         }

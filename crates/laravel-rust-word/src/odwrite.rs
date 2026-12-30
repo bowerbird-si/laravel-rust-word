@@ -7,6 +7,7 @@ use std::io;
 const EXTRA: &str = r#" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/""#;
 #[derive(Default)]
 pub(crate) struct Odf<'a> {
+    names: std::collections::HashMap<&'a str, usize>,
     numbers: &'a [crate::Numbering],
     used: std::collections::HashSet<String>,
     pub styles: String,
@@ -68,6 +69,7 @@ fn cm(px: f64) -> String {
 impl<'a> Odf<'a> {
     pub fn render(d: &'a Document) -> io::Result<Self> {
         let mut w = Self {
+            names: crate::numbering::index(&d.numbering),
             numbers: &d.numbering,
             styles: format!("<office:document-content {ODNS}{EXTRA}><office:automatic-styles>"),
             manifest: ODMANIFEST.trim_end_matches("</manifest:manifest>").into(),
@@ -192,11 +194,7 @@ impl<'a> Odf<'a> {
         Ok(())
     }
     fn list_style(&mut self, l: &crate::ListItem) -> io::Result<String> {
-        let named = self
-            .numbers
-            .iter()
-            .enumerate()
-            .find(|(_, v)| !l.name.is_empty() && v.name == l.name);
+        let named = self.names.get(l.name.as_str()).map(|&i| (i, &self.numbers[i]));
         let name = if let Some((i, _)) = named {
             format!("NamedList{}", i + 1)
         } else if l.preset == 0 {
@@ -322,10 +320,14 @@ impl<'a> Odf<'a> {
                     format!("Heading_{n}")
                 };
                 x.push_str(&format!(r#"<text:h text:outline-level="{n}" text:style-name="{style}{n}"><text:span text:style-name="{name}">"#));
-                for r in &p.runs {
-                    od_text(x, &r.text)?;
+                if p.runs.iter().any(|r| r.note.is_some()) {
+                    self.runs(&p.runs, cell, depth)?;
+                } else {
+                    for r in &p.runs {
+                        od_text(x, &r.text)?;
+                    }
                 }
-                x.push_str("</text:span></text:h>");
+                self.body.push_str("</text:span></text:h>");
                 continue;
             }
             if !p.bookmark.is_empty() {

@@ -8,7 +8,7 @@ fn rows() -> std::io::Result<()> {
     table
         .rows
         .push(vec![Cell::text(1600, "${x}"), Cell::text(1600, "${y}")]);
-    p.table = Some(table);
+    p.table = Some(Box::new(table));
     let mut t = Template::open(&d.docx()?)?;
     t.clone_row("x", 3)?;
     assert_eq!(t.variables()?.len(), 6);
@@ -23,7 +23,7 @@ fn required_table_properties() -> std::io::Result<()> {
     let mut d = Document::default();
     let mut table = Table::default();
     table.rows.push(vec![Cell::text(1200, "a")]);
-    d.section().paragraph().table = Some(table);
+    d.section().paragraph().table = Some(Box::new(table));
     let mut archive = zip::ZipArchive::new(Cursor::new(d.docx()?))?;
     let mut body = String::new();
     archive.by_name("word/document.xml")?.read_to_string(&mut body)?;
@@ -38,7 +38,7 @@ fn fill_rows() -> std::io::Result<()> {
     table
         .rows
         .push(vec![Cell::text(900, "${x}"), Cell::text(900, "${y}")]);
-    d.section().paragraph().table = Some(table);
+    d.section().paragraph().table = Some(Box::new(table));
     let mut t = Template::open(&d.docx()?)?;
     t.fill_rows("x", &[&[("x", "A"), ("y", "B")], &[("x", "C")]])?;
     assert_eq!(t.variables()?, vec![("y#2".into(), 1)]);

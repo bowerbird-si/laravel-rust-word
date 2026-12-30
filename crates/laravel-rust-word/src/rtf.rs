@@ -16,12 +16,17 @@ impl Document {
                 && !v.contains(['{', '}', '\\', '\0'])
             {
                 let mut d = Document::default();
+                crate::limits::Budget::new(limits).charge(2, v.len())?;
                 d.section().text(v);
                 return Ok(d);
             }
             return Err(invalid("invalid RTF"));
         }
-        let mut reader = Reader::default();
+        let mut reader = Reader {
+            budget: crate::limits::Budget::new(limits),
+            ..Default::default()
+        };
+        reader.budget.charge(1, 0)?;
         reader.doc.section().paragraph();
         reader.read(bytes, limits.depth)?;
         Ok(reader.doc)
@@ -50,7 +55,7 @@ struct Reader {
     state: State,
     units: Vec<u16>,
     fallback: usize,
-    nodes: usize,
+    budget: crate::limits::Budget,
 }
 impl Reader {
     fn emit(&mut self, c: u16) {
@@ -76,17 +81,15 @@ impl Reader {
     }
     fn flush(&mut self) -> io::Result<()> {
         if !self.units.is_empty() {
+            let text = crate::reader::clean_text(String::from_utf16_lossy(&self.units));
+            self.budget.charge(1, text.len())?;
             let p = self
                 .doc
                 .sections
                 .last_mut()
                 .and_then(|s| s.paragraphs.last_mut())
                 .ok_or_else(|| invalid("missing RTF paragraph"))?;
-            p.push(
-                &crate::reader::clean_text(String::from_utf16_lossy(&self.units)),
-                self.state.font.clone(),
-            );
-            self.nodes += 1;
+            p.push(&text, self.state.font.clone());
             self.units.clear()
         }
         Ok(())
@@ -97,9 +100,6 @@ impl Reader {
         let mut row: Option<RtfRow> = None;
         let mut story: Option<RtfStory> = None;
         while i < b.len() {
-            if self.nodes >= 1_000_000 {
-                return Err(invalid("RTF node limit"));
-            }
             let c = b[i];
             i += 1;
             if i > 1 && stack.is_empty() {
@@ -142,6 +142,7 @@ impl Reader {
                     match sym {
                         b'{' | b'}' | b'\\' => self.byte(sym),
                         b'*' => self.state.skip = true,
+                        b'_' => self.emit(0x2011),
                         b'~' => self.emit(160),
                         b'\'' => {
                             let v = b
@@ -190,10 +191,20 @@ impl Reader {
                                 i += n as usize;
                                 continue;
                             }
+                            if word == b"shptxt" {
+                                self.state.skip = false;
+                            }
                             if self.state.skip {
                                 continue;
                             }
                             match word {
+                                b"rquote" => self.emit(0x2019),
+                                b"lquote" => self.emit(0x2018),
+                                b"ldblquote" => self.emit(0x201c),
+                                b"rdblquote" => self.emit(0x201d),
+                                b"emdash" => self.emit(0x2014),
+                                b"endash" => self.emit(0x2013),
+                                b"bullet" => self.emit(0x2022),
                                 b"fonttbl" | b"colortbl" | b"stylesheet" | b"info" | b"pict" | b"object"
                                 | b"fldinst" | b"generator" | b"listtable" | b"listoverridetable"
                                 | b"datastore" | b"xmlnstbl" => {
@@ -217,7 +228,7 @@ impl Reader {
                                         start: s.paragraphs.len(),
                                     });
                                     s.paragraph();
-                                    self.nodes += 1;
+                                    self.budget.charge(1, 0)?;
                                 }
                                 b"trowd" => {
                                     self.flush()?;
@@ -236,7 +247,7 @@ impl Reader {
                                         start: s.paragraphs.len() - 1,
                                         ..Default::default()
                                     });
-                                    self.nodes += 1;
+                                    self.budget.charge(1, 0)?;
                                 }
                                 b"cellx" => {
                                     if let Some(row) = &mut row {
@@ -246,7 +257,7 @@ impl Reader {
                                         let right = n as u32;
                                         row.widths.push(right.saturating_sub(row.right));
                                         row.right = right;
-                                        self.nodes += 1;
+                                        self.budget.charge(1, 0)?;
                                     }
                                 }
                                 b"cell" => {
@@ -258,7 +269,7 @@ impl Reader {
                                                 .last_mut()
                                                 .ok_or_else(|| invalid("missing RTF section"))?,
                                         )?;
-                                        self.nodes += 1;
+                                        self.budget.charge(1, 0)?;
                                     } else {
                                         self.emit(9);
                                     }
@@ -275,7 +286,7 @@ impl Reader {
                                     } else {
                                         s.paragraph();
                                     }
-                                    self.nodes += 1;
+                                    self.budget.charge(1, 0)?;
                                 }
                                 b"qc" | b"sa" => {
                                     let p = self
@@ -327,7 +338,7 @@ impl Reader {
                                         .last_mut()
                                         .ok_or_else(|| invalid("missing section"))?
                                         .paragraph();
-                                    self.nodes += 1
+                                    self.budget.charge(1, 0)?
                                 }
                                 b"plain" | b"b" | b"i" | b"strike" | b"ul" | b"ulnone" | b"fs" => {
                                     self.flush()?;
@@ -390,7 +401,7 @@ impl RtfRow {
         }
         s.paragraphs.truncate(self.start);
         if s.paragraphs.last().is_none_or(|p| p.table.is_none()) {
-            s.paragraph().table = Some(crate::Table::default());
+            s.paragraph().table = Some(Box::default());
         }
         s.paragraphs
             .last_mut()

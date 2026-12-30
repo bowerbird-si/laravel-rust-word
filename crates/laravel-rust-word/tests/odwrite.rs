@@ -6,11 +6,11 @@ fn odt_content() -> std::io::Result<()> {
     let mut d = Document::default();
     let s = d.section();
     for (text, preset, level) in [("one", 9, 0), ("two", 9, 1), ("star", 1, 0)] {
-        s.text(text).list = Some(ListItem {
+        s.text(text).list = Some(Box::new(ListItem {
             level,
             preset,
             ..Default::default()
-        });
+        }));
     }
     let mut note = Paragraph::default();
     note.push("below", Font::default());
@@ -46,7 +46,7 @@ fn picture_description() -> std::io::Result<()> {
     )?;
     pic.alt = "Blue & <green>".into();
     let mut d = Document::default();
-    d.section().paragraph().picture = Some(pic);
+    d.section().paragraph().picture = Some(Box::new(pic));
     let doc = Document::from_odt(&d.odt()?)?;
     let p = &doc.sections[0].paragraphs[0];
     assert!(p.runs.is_empty() && p.picture.as_ref().is_some_and(|pic| pic.alt == "Blue & <green>"));

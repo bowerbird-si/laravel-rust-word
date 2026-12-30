@@ -140,11 +140,11 @@ pub struct Paragraph {
     /// Cached page for this heading, zero if unknown.
     pub known_page: u32,
     /// Legacy form field before the text runs.
-    pub form: Option<crate::FormField>,
+    pub form: Option<Box<crate::FormField>>,
     /// Structured control before the text runs.
-    pub control: Option<crate::Control>,
+    pub control: Option<Box<crate::Control>>,
     /// Standalone pronunciation paragraph.
-    pub ruby: Option<crate::Ruby>,
+    pub ruby: Option<Box<crate::Ruby>>,
     /// Unevaluated Word instruction.
     pub instruction: Option<Box<crate::Instruction>>,
     /// Named bookmark paragraph boundary.
@@ -154,9 +154,9 @@ pub struct Paragraph {
     /// A framed story.
     pub text_box: Option<Box<crate::TextBox>>,
     /// Numbered or bulleted list membership.
-    pub list: Option<crate::ListItem>,
+    pub list: Option<Box<crate::ListItem>>,
     /// Picture in the current story.
-    pub picture: Option<crate::Picture>,
+    pub picture: Option<Box<crate::Picture>>,
     /// Heading depth or zero for document title.
     pub heading: Option<u8>,
     /// Simple Word field.
@@ -166,13 +166,13 @@ pub struct Paragraph {
     /// An empty break paragraph.
     pub text_break: bool,
     /// Direct paragraph properties.
-    pub format: crate::ParagraphFormat,
+    pub format: Box<crate::ParagraphFormat>,
     /// Optional table block preceding the paragraph content.
-    pub table: Option<Table>,
+    pub table: Option<Box<Table>>,
     /// Ordered Office Math expression.
     pub formula: Vec<crate::Atom>,
     /// Optional inline DrawingML chart.
-    pub chart: Option<crate::Chart>,
+    pub chart: Option<Box<crate::Chart>>,
     /// Named paragraph style.
     pub style: Option<String>,
     /// Inline text in insertion order.
@@ -189,7 +189,7 @@ impl Paragraph {
             link: None,
             line_break: false,
             text: text.into(),
-            font,
+            font: Box::new(font),
         });
         self
     }
@@ -204,15 +204,15 @@ pub struct Run {
     /// Range beginning at this run.
     pub comment: Option<Box<crate::Comment>>,
     /// Tracked insertion or deletion.
-    pub revision: Option<crate::Revision>,
+    pub revision: Option<Box<crate::Revision>>,
     /// Hyperlink destination, when present.
-    pub link: Option<crate::Link>,
+    pub link: Option<Box<crate::Link>>,
     /// Render as a soft break.
     pub line_break: bool,
     /// Literal Unicode content.
     pub text: String,
     /// Character properties.
-    pub font: Font,
+    pub font: Box<Font>,
 }
 /// Font style. `Font::default()` inherits all properties.
 #[derive(PartialEq, Default, Debug, Clone)]
@@ -263,4 +263,12 @@ pub struct Font {
     pub strike: Option<bool>,
     /// Word underline style.
     pub underline: Option<String>,
+}
+
+#[test]
+fn model_sizes() {
+    let p = std::mem::size_of::<Paragraph>();
+    let r = std::mem::size_of::<Run>();
+    assert!(p < 300 && r < 150, "paragraph {p}, run {r}");
+    println!("paragraph {p}, run {r}");
 }

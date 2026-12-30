@@ -51,7 +51,7 @@ fn layout() -> std::io::Result<()> {
     b.merge = Some("continue".into());
     a.span = 2;
     b.span = 2;
-    s.paragraph().table = Some(Table {
+    s.paragraph().table = Some(Box::new(Table {
         rows: vec![vec![a], vec![b]],
         format: Some(TableFormat {
             name: "Grid".into(),
@@ -60,7 +60,7 @@ fn layout() -> std::io::Result<()> {
         }),
         border: Some(4),
         ..Default::default()
-    });
+    }));
     s.paragraph().instruction = Some(Box::new(Instruction {
         kind: "DATE".into(),
         text: "today".into(),

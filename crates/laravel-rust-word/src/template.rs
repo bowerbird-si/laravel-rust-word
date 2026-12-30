@@ -18,6 +18,24 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
     if zip.len() > limits.entries {
         return Err(limit("entries", limits.entries));
     }
+    // The ZIP index merges duplicate names. Walk the physical central records too.
+    let mut pos = zip.central_directory_start() as usize;
+    let mut count = 0;
+    while let Some(h) = data
+        .get(pos..)
+        .and_then(|b| b.get(..46))
+        .filter(|b| b.starts_with(b"PK\x01\x02"))
+    {
+        count += 1;
+        if count > zip.len() {
+            return Err(invalid("duplicate ZIP entry"));
+        }
+        pos += 46
+            + [28, 30, 32]
+                .into_iter()
+                .map(|i| usize::from(u16::from_le_bytes([h[i], h[i + 1]])))
+                .sum::<usize>();
+    }
     let mut parts = Parts::new();
     let mut seen = HashSet::new();
     let mut left = limits.expanded_bytes;
@@ -52,7 +70,12 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
         }
         left -= size;
         let key = name.to_ascii_lowercase();
-        if key.ends_with(".xml") || key.ends_with(".rels") {
+        if (key.ends_with(".xml") || key.ends_with(".rels")) && !key.starts_with("customxml/") {
+            crate::limits::preflight(
+                std::str::from_utf8(&buf).map_err(|_| invalid("expected UTF-8 XML"))?,
+                limits,
+                false,
+            )?;
             let doc = parse(&buf)?;
             for n in doc.descendants().skip(1) {
                 nodes += 1;
@@ -92,6 +115,7 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
 }
 pub(crate) fn parse(b: &[u8]) -> io::Result<roxmltree::Document<'_>> {
     let s = std::str::from_utf8(b).map_err(|_| invalid("expected UTF-8 XML"))?;
+    crate::limits::preflight(s, crate::PackageLimits::default().effective(), false)?;
     let doc = roxmltree::Document::parse_with_options(
         s,
         roxmltree::ParsingOptions {
@@ -669,25 +693,28 @@ fn paragraph_text(p: roxmltree::Node<'_, '_>) -> String {
         .collect()
 }
 impl Template {
-    /// Apply ordered replacements atomically, e.g. `t.set_values(&[("city", "Paris")])?`.
+    /// Apply replacements in one pass atomically, e.g. `t.set_values(&[("city", "Paris")])?`.
     pub fn set_values(&mut self, values: &[(&str, &str)]) -> io::Result<()> {
-        let mut next = Self {
-            limits: self.limits,
-            parts: self.parts.clone(),
-            stories: self.stories.clone(),
-            left: self.left.clone(),
-            right: self.right.clone(),
-        };
-        let mut work = 512usize << 20;
+        let mut pairs = std::collections::HashMap::new();
         for &(name, value) in values {
-            for part in &next.stories {
-                work = work
-                    .checked_sub(next.parts[part].len())
-                    .ok_or_else(|| invalid("template work limit"))?
-            }
-            next.set_value(name, value, -1)?;
+            let key = name
+                .strip_prefix(&self.left)
+                .and_then(|s| s.strip_suffix(&self.right))
+                .unwrap_or(name);
+            pairs.insert(key, value);
         }
-        self.parts = next.parts;
+        let mut edits = Vec::new();
+        let mut total: usize = self.parts.values().map(Vec::len).sum();
+        for n in &self.stories {
+            if let Some(bytes) = self.scan(&self.parts[n], false, |key| pairs.get(key).copied())? {
+                total = total - self.parts[n].len() + bytes.len();
+                if total > MAX {
+                    return Err(invalid("archive exceeds 128 MiB"));
+                }
+                edits.push((n.clone(), bytes));
+            }
+        }
+        self.parts.extend(edits);
         Ok(())
     }
 }

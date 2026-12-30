@@ -101,13 +101,13 @@ fn failed_edits_preserve_values() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 #[test]
-fn sequential() -> std::io::Result<()> {
+fn single_pass() -> std::io::Result<()> {
     let mut d = Document::default();
     d.section().text("${x} ${y}");
     let mut w = Template::open(&d.docx()?)?;
     w.set_values(&[("x", "${y}"), ("y", "done")])?;
     let doc = Document::from_docx(&w.save()?)?;
-    assert_eq!(doc.sections[0].paragraphs[0].runs[0].text, "done done");
+    assert_eq!(doc.sections[0].paragraphs[0].runs[0].text, "${y} done");
     Ok(())
 }
 
@@ -162,6 +162,6 @@ fn parallel_values() -> std::io::Result<()> {
     t.delimiters("[[", "]]")?;
     t.set_parallel(&["a", "b", "c"], &["[[b]]", "ok"])?;
     let out = Document::from_docx(&t.save()?)?;
-    assert_eq!(out.sections[0].paragraphs[0].runs[0].text, "ok/ok/");
+    assert_eq!(out.sections[0].paragraphs[0].runs[0].text, "[[b]]/ok/");
     Ok(())
 }

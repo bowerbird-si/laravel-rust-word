@@ -4,7 +4,7 @@ use std::io::{Cursor, Read};
 #[test]
 fn scatter() -> Result<(), Box<dyn std::error::Error>> {
     let mut d = Document::default();
-    d.section().paragraph().chart = Some(Chart {
+    d.section().paragraph().chart = Some(Box::new(Chart {
         kind: "scatter".into(),
         grid_y: true,
         value_title: "Rainfall".into(),
@@ -19,7 +19,7 @@ fn scatter() -> Result<(), Box<dyn std::error::Error>> {
             values: vec![0., -4.],
         }],
         ..Chart::default()
-    });
+    }));
     let mut zip = zip::ZipArchive::new(Cursor::new(d.docx()?))?;
     let mut xml = String::new();
     zip.by_name("word/charts/chart1.xml")?.read_to_string(&mut xml)?;
@@ -71,7 +71,7 @@ fn palette() -> Result<(), Box<dyn std::error::Error>> {
         }],
         ..Default::default()
     };
-    d.section().paragraph().chart = Some(c.clone());
+    d.section().paragraph().chart = Some(Box::new(c.clone()));
     let mut zip = zip::ZipArchive::new(Cursor::new(d.docx()?))?;
     let mut x = String::new();
     zip.by_name("word/charts/chart1.xml")?.read_to_string(&mut x)?;
@@ -79,7 +79,7 @@ fn palette() -> Result<(), Box<dyn std::error::Error>> {
         x.contains("<c:pie3DChart>") && x.matches("123456").count() == 2 && x.matches("abcdef").count() == 1
     );
     c.colors = vec!["invalid".into()];
-    d.section().paragraph().chart = Some(c);
+    d.section().paragraph().chart = Some(Box::new(c));
     assert!(d.docx().is_err());
     Ok(())
 }

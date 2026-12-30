@@ -79,8 +79,13 @@ fn bold_ranges(word: &[u8], table: &[u8]) -> io::Result<Vec<(usize, usize)>> {
 impl Document {
     /// Import the main story from a Word 97 compound document, e.g. `Document::from_doc(bytes)?`.
     pub fn from_doc(data: &[u8]) -> io::Result<Self> {
-        if data.len() > 32 << 20 {
-            return Err(crate::limits::limit("input bytes", 32 << 20));
+        Self::from_doc_with_limits(data, Default::default())
+    }
+    /// Import Word 97 using caller-selected limits.
+    pub fn from_doc_with_limits(data: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
+        let mut budget = crate::limits::Budget::new(limits);
+        if data.len() > budget.limits.input_bytes {
+            return Err(crate::limits::limit("input bytes", budget.limits.input_bytes));
         }
         // Bound sector counts in the MS-CFB header before opening any stream.
         let sector_size = match (short(data, 26)?, short(data, 30)?) {
@@ -159,7 +164,7 @@ impl Document {
         let mut weight = false;
         let mut fields = Vec::new();
         let mut hidden = 0usize;
-        let mut nodes = 0;
+
         for i in 0..n {
             let a = long(pieces, i * 4)?;
             let b = long(pieces, i * 4 + 4)?.min(end);
@@ -175,9 +180,6 @@ impl Document {
             let offset = if compressed { (fc & 0x3fffffff) / 2 } else { fc };
             let raw = bytes(&word, offset, (b - a) * width)?;
             for (j, chunk) in raw.chunks_exact(width).enumerate() {
-                if nodes >= 1_000_000 {
-                    return Err(crate::limits::limit("DOC nodes", 1_000_000));
-                }
                 let pos = offset + j * width;
                 let unit = if compressed {
                     let (text, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(chunk);
@@ -186,6 +188,7 @@ impl Document {
                     short(chunk, 0)?
                 };
                 if i == 0 && j == 0 {
+                    budget.charge(1, 0)?;
                     s.paragraph();
                 }
                 // MS-DOC 2.4.1. Field instructions may cross pieces or contain fields.
@@ -221,34 +224,36 @@ impl Document {
 
                 if matches!(unit, 11..=13) || is_bold != weight {
                     if !line.is_empty() {
+                        let text = crate::reader::clean_text(String::from_utf16_lossy(&line));
+                        budget.charge(1, text.len())?;
                         let p = s.paragraphs.last_mut().ok_or_else(|| invalid("paragraph"))?;
                         p.push(
-                            &crate::reader::clean_text(String::from_utf16_lossy(&line)),
+                            &text,
                             Font {
                                 bold: weight.then_some(true),
                                 ..Font::default()
                             },
                         );
                         line.clear();
-                        nodes += 1
                     }
                     weight = is_bold;
                     if unit == 11 {
+                        budget.charge(1, 0)?;
                         s.paragraphs
                             .last_mut()
                             .ok_or_else(|| invalid("paragraph"))?
                             .line_break();
-                        nodes += 1;
+
                         continue;
                     }
                     if unit == 12 {
+                        budget.charge(1, 0)?;
                         s.page_break();
-                        nodes += 1;
                     }
                     if unit == 13 || unit == 12 {
                         if a + j + 1 < end {
+                            budget.charge(1, 0)?;
                             s.paragraph();
-                            nodes += 1
                         }
                         continue;
                     }
@@ -258,8 +263,10 @@ impl Document {
             }
         }
         if !line.is_empty() {
+            let text = crate::reader::clean_text(String::from_utf16_lossy(&line));
+            budget.charge(1, text.len())?;
             s.paragraphs.last_mut().ok_or_else(|| invalid("paragraph"))?.push(
-                &crate::reader::clean_text(String::from_utf16_lossy(&line)),
+                &text,
                 Font {
                     bold: weight.then_some(true),
                     ..Font::default()

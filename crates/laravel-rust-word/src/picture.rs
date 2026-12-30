@@ -44,6 +44,9 @@ pub struct Picture {
     height: u32,
 }
 impl Picture {
+    pub(crate) fn pixels(&self) -> usize {
+        self.width as usize * self.height as usize
+    }
     /// Read an encoded image from memory without following external references.
     pub fn new(data: &[u8], frame: Frame) -> io::Result<Self> {
         Self::with_limits(data, frame, Default::default())

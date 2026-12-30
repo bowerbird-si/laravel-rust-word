@@ -4,14 +4,14 @@ use laravel_rust_word::{Atom, Cell, Document, Font, ListItem, Note, Paragraph, T
 fn odt_structure() -> std::io::Result<()> {
     let mut d = Document::default();
     let s = d.section();
-    s.paragraph().table = Some(Table {
+    s.paragraph().table = Some(Box::new(Table {
         rows: vec![vec![Cell::text(1400, "Lake")]],
         ..Default::default()
-    });
-    s.text("nest").list = Some(ListItem {
+    }));
+    s.text("nest").list = Some(Box::new(ListItem {
         level: 2,
         ..Default::default()
-    });
+    }));
     s.paragraph().link("https://example.org", "Blue", false);
     s.paragraph().formula = vec![Atom::Fraction("3".into(), "5".into())];
     let mut note = Paragraph::default();

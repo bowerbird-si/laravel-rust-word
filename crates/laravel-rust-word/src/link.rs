@@ -1,5 +1,5 @@
 use crate::{
-    Font, Paragraph, Run,
+    Paragraph, Run,
     docx::{invalid, literal},
     parts::RELNS,
 };
@@ -21,12 +21,12 @@ impl Paragraph {
             comment: None,
             revision: None,
             text: display.into(),
-            font: Font::default(),
+            font: Box::default(),
             line_break: false,
-            link: Some(Link {
+            link: Some(Box::new(Link {
                 target: target.into(),
                 internal,
-            }),
+            })),
         });
         self
     }

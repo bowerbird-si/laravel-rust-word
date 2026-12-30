@@ -4,6 +4,7 @@ use crate::{
 };
 use std::{fmt::Write, io};
 struct RichWriter<'a> {
+    names: std::collections::HashMap<&'a str, usize>,
     numbers: &'a [crate::Numbering],
     used: std::collections::BTreeSet<usize>,
     body: String,
@@ -47,6 +48,7 @@ impl Document {
     /// Serialize RTF with signed UTF-16 code units, e.g. `doc.rtf()?`.
     pub fn rtf(&self) -> io::Result<String> {
         let mut w = RichWriter {
+            names: crate::numbering::index(&self.numbering),
             numbers: &self.numbering,
             used: Default::default(),
             fonts: vec!["Arial".into()],
@@ -284,7 +286,7 @@ impl RichWriter<'_> {
                 x.push_str(r"\pard");
             } else if let Some(pic) = &p.picture {
                 self.picture(pic)?;
-            } else if p.heading.is_some() || p.list.is_some() {
+            } else if (p.heading.is_some() || p.list.is_some()) && !p.runs.iter().any(|r| r.note.is_some()) {
                 x.push('{');
                 for r in &p.runs {
                     text(x, &r.text)?;
@@ -359,9 +361,9 @@ impl RichWriter<'_> {
             usize::from(item.preset) + 1
         } else {
             11 + self
-                .numbers
-                .iter()
-                .position(|v| v.name == item.name)
+                .names
+                .get(item.name.as_str())
+                .copied()
                 .ok_or_else(|| invalid("missing numbering style"))?
         };
         self.used.insert(id);

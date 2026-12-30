@@ -17,7 +17,7 @@ fn running_content() -> std::io::Result<()> {
     let mut d = Document::default();
     let s = d.section();
     s.first_header.push(Paragraph {
-        picture: Some(pic),
+        picture: Some(Box::new(pic)),
         ..Paragraph::default()
     });
     s.even_header.push(Paragraph {
@@ -77,10 +77,10 @@ fn merged_row_deletion() -> std::io::Result<()> {
     let mut b = Cell::text(1600, "${y}");
     b.merge = Some("continue".into());
     let mut d = Document::default();
-    d.section().paragraph().table = Some(Table {
+    d.section().paragraph().table = Some(Box::new(Table {
         rows: vec![vec![a], vec![b]],
         ..Table::default()
-    });
+    }));
     let mut t = Template::open(&d.docx()?)?;
     t.clone_row("x", 2)?;
     t.delete_row("x#1")?;

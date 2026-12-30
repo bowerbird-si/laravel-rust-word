@@ -103,7 +103,7 @@ fn html_style(mut p: Option<&mut crate::Paragraph>, f: &mut Font, css: &str) {
         }
     }
 }
-use crate::{Cell, FormField, Frame, ListItem, Paragraph, Picture, RowFormat, Table, TableFormat};
+use crate::{Cell, FormField, Frame, ListItem, Paragraph, RowFormat, Table, TableFormat};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use scraper::ElementRef;
 use std::collections::HashMap;
@@ -123,9 +123,9 @@ struct Import<'a, 'b> {
     options: &'a HtmlImport<'b>,
     rules: HashMap<String, String>,
     numbers: Vec<crate::Numbering>,
+    lists: HashMap<(String, Option<u32>), usize>,
     checks: usize,
-    budget: usize,
-    nodes: usize,
+    budget: crate::limits::Budget,
     pub(crate) limits: crate::PackageLimits,
 }
 fn collect(n: NodeRef<'_, Node>) -> String {
@@ -172,15 +172,16 @@ impl HtmlImport<'_> {
         if source.matches('<').count() > 500000 {
             return Err(invalid("HTML input limit"));
         }
+        crate::limits::preflight(source, limits, true)?;
         let dom = Html::parse_document(source);
         let root = dom.root_element();
         let mut state = Import {
             options: self,
             rules: HashMap::new(),
             numbers: Vec::new(),
+            lists: HashMap::new(),
             checks: 0,
-            budget: 128 << 20,
-            nodes: limits.nodes,
+            budget: crate::limits::Budget::new(limits),
             limits,
         };
         for node in root
@@ -215,11 +216,7 @@ impl HtmlImport<'_> {
 }
 impl Import<'_, '_> {
     fn charge(&mut self, cost: usize) -> io::Result<()> {
-        self.budget = self
-            .budget
-            .checked_sub(cost)
-            .ok_or_else(|| invalid("HTML budget"))?;
-        Ok(())
+        self.budget.charge(0, cost)
     }
     fn image(&mut self, el: ElementRef<'_>, css: &str, p: &mut Paragraph) -> io::Result<()> {
         let mut src = el.attr("src").unwrap_or_default().to_owned();
@@ -242,7 +239,7 @@ impl Import<'_, '_> {
             }
             return Ok(());
         };
-        self.charge(data.len())?;
+
         let size = |k: &str| {
             let v = el.attr(k).unwrap_or_default();
             if let Some(n) = v.strip_suffix("pt") {
@@ -268,9 +265,12 @@ impl Import<'_, '_> {
                 frame.float = v.trim().into();
             }
         }
-        let mut pic = Picture::with_limits(&data, frame, self.limits)?;
+        let mut pic = self
+            .budget
+            .picture(&data, frame, false)?
+            .ok_or_else(|| invalid("missing image"))?;
         pic.alt = el.attr("alt").unwrap_or_default().into();
-        p.picture = Some(pic);
+        p.picture = Some(Box::new(pic));
         Ok(())
     }
     fn visit(
@@ -285,10 +285,7 @@ impl Import<'_, '_> {
         if depth > self.limits.depth {
             return Err(crate::limits::limit("depth", self.limits.depth));
         }
-        if self.nodes == 0 {
-            return Err(crate::limits::limit("nodes", self.limits.nodes));
-        }
-        self.nodes -= 1;
+        self.budget.charge(1, 0)?;
         if let Node::Text(text) = n.value() {
             if (at.is_none()
                 && !n
@@ -327,7 +324,7 @@ impl Import<'_, '_> {
                 .chain(el.attr("id").map(|id| format!("#{id}")))
             {
                 if let Some(v) = self.rules.get(&selector) {
-                    if css.len() + v.len() > self.budget {
+                    if css.len() + v.len() > self.budget.text_left {
                         return Err(invalid("HTML style limit"));
                     }
                     css.push_str(v);
@@ -369,11 +366,11 @@ impl Import<'_, '_> {
                     if tag == "li"
                         && let Some((id, level)) = list
                     {
-                        p.list = Some(ListItem {
+                        p.list = Some(Box::new(ListItem {
                             name: format!("HTML{id}"),
                             level,
                             ..Default::default()
-                        });
+                        }));
                     }
                 }
                 "div" | "section" | "blockquote" | "header" | "footer" => {
@@ -403,13 +400,29 @@ impl Import<'_, '_> {
                             a.levels[0].start =
                                 el.attr("start").and_then(|v| v.parse().ok()).filter(|v| *v > 0);
                         }
-                        a.name = format!("HTML{id}");
-                        self.numbers.push(a);
-                        list = Some((id, 0));
+                        let key = (a.levels[0].format.clone(), a.levels[0].start);
+                        if let Some(&known) = self.lists.get(&key) {
+                            list = Some((known, 0));
+                        } else {
+                            if id > 4096 {
+                                return Err(crate::limits::limit("numbering", 4096));
+                            }
+                            self.lists.insert(key, id);
+                            a.name = format!("HTML{id}");
+                            self.numbers.push(a);
+                            list = Some((id, 0));
+                        }
                     }
                 }
                 "table" => {
                     *at = None;
+                    for c in el
+                        .children()
+                        .filter_map(ElementRef::wrap)
+                        .filter(|c| c.value().name() == "caption")
+                    {
+                        s.text(&crate::reader::clean_text(collect(*c)));
+                    }
                     return self.table(el, s, f, depth);
                 }
                 "img" => return self.image(el, &css, ensure(s, at)),
@@ -418,7 +431,7 @@ impl Import<'_, '_> {
                         if at.is_some() {
                             return Err(invalid("inline checkbox"));
                         }
-                        s.paragraph().form = Some(FormField {
+                        s.paragraph().form = Some(Box::new(FormField {
                             kind: "checkbox".into(),
                             name: format!("checkbox{}", self.checks),
                             value: if el.attr("checked") == Some("true") {
@@ -428,7 +441,7 @@ impl Import<'_, '_> {
                             }
                             .into(),
                             ..Default::default()
-                        });
+                        }));
                         self.checks += 1;
                     }
                     return Ok(());
@@ -440,7 +453,7 @@ impl Import<'_, '_> {
                 "hr" => {
                     *at = None;
                     let p = s.paragraph();
-                    p.format = crate::ParagraphFormat {
+                    *p.format = crate::ParagraphFormat {
                         before: Some(120),
                         after: Some(120),
                         line_height: Some(1.),
@@ -471,7 +484,7 @@ impl Import<'_, '_> {
                             _ => r.base.push_str(&collect(c)),
                         }
                     }
-                    ensure(s, at).ruby = Some(r);
+                    ensure(s, at).ruby = Some(Box::new(r));
                     return Ok(());
                 }
                 "a" => {
@@ -487,7 +500,7 @@ impl Import<'_, '_> {
                     if l.destination().is_ok()
                         && let Some(r) = p.runs.last_mut()
                     {
-                        r.link = Some(l);
+                        r.link = Some(Box::new(l));
                         r.html_link = true;
                     }
                     return Ok(());
@@ -583,7 +596,7 @@ impl Import<'_, '_> {
                 ..Default::default()
             });
         }
-        s.paragraph().table = Some(t);
+        s.paragraph().table = Some(Box::new(t));
         Ok(())
     }
 }

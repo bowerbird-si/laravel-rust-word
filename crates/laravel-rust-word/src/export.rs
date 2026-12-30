@@ -47,17 +47,18 @@ impl Document {
         }
         x.push_str("}</style></head><body>");
         let mut notes = Vec::new();
+        let index = crate::numbering::index(&self.numbering);
         for (i, s) in self.sections.iter().enumerate() {
             x.push_str(&format!(r#"<div style="page:page{}">"#, i + 1));
             if o.include_headers_and_footers && !s.header.is_empty() {
                 x.push_str("<header>");
-                blocks(&mut x, &s.header, &mut notes, &self.numbering, 0)?;
+                blocks(&mut x, &s.header, &mut notes, &self.numbering, &index, 0)?;
                 x.push_str("</header>");
             }
-            blocks(&mut x, &s.paragraphs, &mut notes, &self.numbering, 0)?;
+            blocks(&mut x, &s.paragraphs, &mut notes, &self.numbering, &index, 0)?;
             if o.include_headers_and_footers && !s.footer.is_empty() {
                 x.push_str("<footer>");
-                blocks(&mut x, &s.footer, &mut notes, &self.numbering, 0)?;
+                blocks(&mut x, &s.footer, &mut notes, &self.numbering, &index, 0)?;
                 x.push_str("</footer>");
             }
             x.push_str("</div>");
@@ -92,6 +93,7 @@ fn blocks<'a>(
     ps: &'a [Paragraph],
     notes: &mut Vec<&'a Note>,
     numbers: &[crate::Numbering],
+    index: &std::collections::HashMap<&str, usize>,
     depth: usize,
 ) -> io::Result<()> {
     if depth > 30 {
@@ -120,9 +122,7 @@ fn blocks<'a>(
                 x.push_str("</li><li>");
             }
             let fallback = crate::numbering::preset(item.preset);
-            let named = numbers
-                .iter()
-                .find(|n| !item.name.is_empty() && n.name == item.name);
+            let named = index.get(item.name.as_str()).map(|&i| &numbers[i]);
             while tags.len() < target {
                 let i = tags.len();
                 let level = named.and_then(|n| n.levels.get(i)).unwrap_or(&fallback.levels[i]);
@@ -155,7 +155,7 @@ fn blocks<'a>(
         }
         if let Some(b) = &p.text_box {
             x.push_str("<div>");
-            blocks(x, &b.content, notes, numbers, depth + 1)?;
+            blocks(x, &b.content, notes, numbers, index, depth + 1)?;
             x.push_str("</div>");
             continue;
         }
@@ -177,7 +177,7 @@ fn blocks<'a>(
                         x.push_str(&format!(" colspan=\"{}\"", cell.span));
                     }
                     x.push('>');
-                    blocks(x, &cell.content, notes, numbers, depth + 1)?;
+                    blocks(x, &cell.content, notes, numbers, index, depth + 1)?;
                     x.push_str("</td>");
                 }
                 x.push_str("</tr>");

@@ -85,3 +85,10 @@ fn unicode_part_name() -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn writer_odt() -> std::io::Result<()> {
+    let d = Document::from_odt(include_bytes!("../tests/data/writer.odt"))?;
+    assert!(d.html()?.contains("Writer sample paragraph"));
+    Ok(())
+}

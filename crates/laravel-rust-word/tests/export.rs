@@ -49,11 +49,11 @@ fn html_list_levels() -> std::io::Result<()> {
     let mut d = Document::default();
     let s = d.section();
     for (text, level) in [("one", 0), ("two", 1), ("three", 0)] {
-        s.text(text).list = Some(laravel_rust_word::ListItem {
+        s.text(text).list = Some(Box::new(laravel_rust_word::ListItem {
             preset: 9,
             level,
             ..Default::default()
-        });
+        }));
     }
     assert!(d.html()?.contains(
         r#"<ol><li><p>one</p><ol type="a"><li><p>two</p></li></ol></li><li><p>three</p></li></ol>"#

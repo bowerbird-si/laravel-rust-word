@@ -7,10 +7,10 @@ fn read_structure() -> std::io::Result<()> {
     let mut header = Paragraph::default();
     header.push("Header", Font::default());
     s.header.push(header);
-    s.paragraph().table = Some(Table {
+    s.paragraph().table = Some(Box::new(Table {
         rows: vec![vec![Cell::text(1500, "Lake & sea")]],
         ..Default::default()
-    });
+    }));
     s.paragraph().formula = vec![Atom::Fraction("1".into(), "3".into())];
     let p = s
         .text("A")
@@ -29,10 +29,10 @@ fn read_structure() -> std::io::Result<()> {
         span: 2,
         ..Default::default()
     }));
-    s.paragraph().picture = Some(Picture::new(
+    s.paragraph().picture = Some(Box::new(Picture::new(
         include_bytes!("../../../conformance/assets/tile.png"),
         Default::default(),
-    )?);
+    )?));
     let data = d.docx()?;
     let doc = Document::from_docx(&data)?;
     let s = &doc.sections[0];

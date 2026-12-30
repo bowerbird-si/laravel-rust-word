@@ -48,7 +48,7 @@ impl Format {
         match self {
             Self::Word2007 => Document::from_docx_with_limits(&data, limits),
             Self::ODText => Document::from_odt_with_limits(&data, limits),
-            Self::MsDoc => Document::from_doc(&data),
+            Self::MsDoc => Document::from_doc_with_limits(&data, limits),
             Self::Rtf => Document::from_rtf_with_limits(&data, limits),
             Self::Html => crate::HtmlImport::default().read_with_limits(
                 std::str::from_utf8(&data).map_err(|_| invalid("invalid HTML encoding"))?,

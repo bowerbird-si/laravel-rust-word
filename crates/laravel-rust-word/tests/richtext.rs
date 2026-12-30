@@ -11,10 +11,10 @@ fn rich_content() -> std::io::Result<()> {
         content: vec![inner],
         ..Default::default()
     }));
-    s.paragraph().table = Some(Table {
+    s.paragraph().table = Some(Box::new(Table {
         rows: vec![vec![Cell::text(1500, "Blue")]],
         ..Default::default()
-    });
+    }));
     s.paragraph().link("https://example.org", "Visit", false);
     let mut note = Paragraph::default();
     note.push("Below", Font::default());
@@ -41,11 +41,11 @@ fn rich_content() -> std::io::Result<()> {
 #[test]
 fn list_markers() -> std::io::Result<()> {
     let mut d = Document::default();
-    d.section().text("Item").list = Some(laravel_rust_word::ListItem {
+    d.section().text("Item").list = Some(Box::new(laravel_rust_word::ListItem {
         preset: 9,
         level: 1,
         ..Default::default()
-    });
+    }));
     let x = d.rtf()?;
     assert!(
         x.contains(r"\listtable")

@@ -84,6 +84,7 @@ pub(crate) fn preset(kind: u8) -> Numbering {
 }
 #[derive(Default)]
 pub(crate) struct Lists {
+    names: Option<std::collections::HashMap<String, usize>>,
     pub defs: Vec<Numbering>,
     ids: [usize; 10],
 }
@@ -94,10 +95,17 @@ impl Lists {
             return Err(invalid("invalid list depth"));
         }
         if !item.name.is_empty() {
-            return self
-                .defs
-                .iter()
-                .position(|v| v.name == item.name && depth < v.levels.len())
+            let index = self.names.get_or_insert_with(|| {
+                self.defs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, d)| (d.name.clone(), i))
+                    .collect()
+            });
+            return index
+                .get(&item.name)
+                .copied()
+                .filter(|i| depth < self.defs[*i].levels.len())
                 .map(|i| i + 1)
                 .ok_or_else(|| invalid("undefined numbering level"));
         }
@@ -164,4 +172,13 @@ impl Lists {
         x.push_str("</w:numbering>");
         Ok(x.into_bytes())
     }
+}
+
+pub(crate) fn index(numbers: &[Numbering]) -> std::collections::HashMap<&str, usize> {
+    numbers
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !n.name.is_empty())
+        .map(|(i, n)| (n.name.as_str(), i))
+        .collect()
 }

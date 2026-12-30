@@ -73,39 +73,48 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 tab_leader: s(&t["tabLeader"]).into(),
             })
         }),
-        form: v["form"].as_object().map(|f| laravel_rust_word::FormField {
-            kind: s(&f["kind"]).into(),
-            name: s(&f["name"]).into(),
-            default: f.get("default").map(s).unwrap_or_default().into(),
-            value: f.get("value").map(s).unwrap_or_default().into(),
-            entries: f
-                .get("entries")
-                .map(a)
-                .unwrap_or_default()
-                .iter()
-                .map(|x| s(x).into())
-                .collect(),
-            labelled: f.get("labelled").and_then(V::as_bool).unwrap_or_default(),
-        }),
-        control: v["control"].as_object().map(|c| laravel_rust_word::Control {
-            kind: s(&c["kind"]).into(),
-            alias: s(&c["alias"]).into(),
-            tag: s(&c["tag"]).into(),
-            value: s(&c["value"]).into(),
-            choices: a(&c["choices"])
-                .iter()
-                .map(|x| (s(&x["value"]).into(), s(&x["label"]).into()))
-                .collect(),
-        }),
-        ruby: v["ruby"].as_object().map(|q| laravel_rust_word::Ruby {
-            base: s(&q["base"]).into(),
-            annotation: s(&q["annotation"]).into(),
-            alignment: s(&q["alignment"]).into(),
-            language: s(&q["language"]).into(),
-            size: q["size"].as_u64().unwrap_or_default() as u16,
-            raise: q["raise"].as_u64().unwrap_or_default() as u16,
-            base_size: q["baseSize"].as_u64().unwrap_or_default() as u16,
-        }),
+        form: v["form"]
+            .as_object()
+            .map(|f| laravel_rust_word::FormField {
+                kind: s(&f["kind"]).into(),
+                name: s(&f["name"]).into(),
+                default: f.get("default").map(s).unwrap_or_default().into(),
+                value: f.get("value").map(s).unwrap_or_default().into(),
+                entries: f
+                    .get("entries")
+                    .map(a)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|x| s(x).into())
+                    .collect(),
+                labelled: f.get("labelled").and_then(V::as_bool).unwrap_or_default(),
+            })
+            .map(Box::new),
+        control: v["control"]
+            .as_object()
+            .map(|c| laravel_rust_word::Control {
+                kind: s(&c["kind"]).into(),
+                alias: s(&c["alias"]).into(),
+                tag: s(&c["tag"]).into(),
+                value: s(&c["value"]).into(),
+                choices: a(&c["choices"])
+                    .iter()
+                    .map(|x| (s(&x["value"]).into(), s(&x["label"]).into()))
+                    .collect(),
+            })
+            .map(Box::new),
+        ruby: v["ruby"]
+            .as_object()
+            .map(|q| laravel_rust_word::Ruby {
+                base: s(&q["base"]).into(),
+                annotation: s(&q["annotation"]).into(),
+                alignment: s(&q["alignment"]).into(),
+                language: s(&q["language"]).into(),
+                size: q["size"].as_u64().unwrap_or_default() as u16,
+                raise: q["raise"].as_u64().unwrap_or_default() as u16,
+                base_size: q["baseSize"].as_u64().unwrap_or_default() as u16,
+            })
+            .map(Box::new),
         style: v["style"].as_str().map(String::from),
         bookmark: s(&v["bookmark"]).into(),
         instruction: v["instruction"].as_object().map(|_| {
@@ -152,14 +161,17 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
         } else {
             None
         },
-        list: v["list"].as_object().map(|_| {
-            let l = &v["list"];
-            laravel_rust_word::ListItem {
-                name: s(&l["name"]).into(),
-                level: l["level"].as_u64().unwrap_or_default() as u8,
-                preset: l["preset"].as_u64().unwrap_or_default() as u8,
-            }
-        }),
+        list: v["list"]
+            .as_object()
+            .map(|_| {
+                let l = &v["list"];
+                laravel_rust_word::ListItem {
+                    name: s(&l["name"]).into(),
+                    level: l["level"].as_u64().unwrap_or_default() as u8,
+                    preset: l["preset"].as_u64().unwrap_or_default() as u8,
+                }
+            })
+            .map(Box::new),
         picture: v["tile"]
             .as_str()
             .map(|file| {
@@ -179,7 +191,8 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 pic.watermark = v["watermark"] == true;
                 Ok::<_, io::Error>(pic)
             })
-            .transpose()?,
+            .transpose()?
+            .map(Box::new),
         heading: v["heading"].as_u64().map(|n| n as u8),
         page_break: v["pageBreak"] == true,
         text_break: v["textBreak"] == true,
@@ -190,7 +203,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
             "FILENAME" => Some(laravel_rust_word::Field::Filename),
             _ => None,
         },
-        format: laravel_rust_word::ParagraphFormat {
+        format: Box::new(laravel_rust_word::ParagraphFormat {
             alignment: s(&opt["alignment"]).into(),
             text_alignment: s(&opt["textAlignment"]).into(),
             keep_next: opt["keepNext"] == true,
@@ -226,11 +239,11 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                     position: integer(&v["position"]).unwrap_or_default(),
                 })
                 .collect(),
-        },
+        }),
         ..Paragraph::default()
     };
     if let Some(rows) = v["rows"].as_array() {
-        p.table = Some(laravel_rust_word::Table {
+        p.table = Some(Box::new(laravel_rust_word::Table {
             format: v["tableStyle"].as_object().map(|_| {
                 let f = &v["tableStyle"];
                 let num = |key: &str| f[key].as_u64().map(|n| n as u32);
@@ -322,14 +335,14 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                         .collect::<io::Result<Vec<_>>>()
                 })
                 .collect::<io::Result<_>>()?,
-        })
+        }))
     }
     for item in a(&v["runs"]) {
         let f = &item[1];
         if let Some(target) = f["target"].as_str() {
             p.link(target, s(&item[0]), f["internal"] == true);
             if let Some(run) = p.runs.last_mut() {
-                run.font = Font {
+                run.font = Box::new(Font {
                     style: f["style"].as_str().map(String::from),
                     bold: f["bold"].as_bool(),
                     italic: f["italic"].as_bool(),
@@ -337,7 +350,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                     colour: f["color"].as_str().map(String::from),
                     underline: f["underline"].as_str().map(String::from),
                     ..Font::default()
-                };
+                });
             }
             continue;
         }
@@ -370,11 +383,11 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
         if let Some(op) = f["change"].as_str() {
             p.push(s(&item[0]), Font::default());
             if let Some(run) = p.runs.last_mut() {
-                run.revision = Some(laravel_rust_word::Revision {
+                run.revision = Some(Box::new(laravel_rust_word::Revision {
                     author: "Editor".into(),
                     date: Some("2000-01-01T00:00:00Z".into()),
                     deleted: op == "DELETED",
-                });
+                }));
             }
             continue;
         }
@@ -477,7 +490,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 values: a(&more[1]).iter().filter_map(V::as_f64).collect(),
             });
         }
-        p.chart = Some(chart)
+        p.chart = Some(Box::new(chart))
     }
     for atom in a(&v["formula"]) {
         let val = |i: usize| {
@@ -537,7 +550,7 @@ fn observe(v: &V) -> io::Result<V> {
     defs.rtl = base["Rtl"].as_bool();
     defs.paper = s(&base["Paper"]).into();
     if v["normal"].is_object() {
-        d.normal = Some(paragraph(&json!({"format":v["normal"]}))?.format);
+        d.normal = Some(*paragraph(&json!({"format":v["normal"]}))?.format);
     }
     for reg in a(&v["named"]) {
         let mut style = laravel_rust_word::Style {
@@ -552,10 +565,11 @@ fn observe(v: &V) -> io::Result<V> {
                 .runs
                 .into_iter()
                 .next()
-                .map(|r| r.font);
+                .map(|r| r.font)
+                .map(|f| *f);
         }
         if reg["paragraph"].is_object() {
-            style.paragraph = Some(paragraph(&json!({"format":reg["paragraph"]}))?.format);
+            style.paragraph = Some(*paragraph(&json!({"format":reg["paragraph"]}))?.format);
         }
         if reg["table"].is_object() {
             style.table = paragraph(&json!({"rows":[],"tableStyle":reg["table"]}))?
