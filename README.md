@@ -6,7 +6,7 @@
 
 Independent Rust implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): document creation, templates and conversion.
 
-The [specification](design/SPEC.md) and [PHP fixtures](conformance/README.md) define the planned API behaviour. The crate currently exposes only the kit version example.
+The [specification](design/SPEC.md) and [PHP fixtures](conformance/README.md) define the planned API behaviour. The first DOCX and template operations are available. See the matrix for remaining work.
 
 **Status:** in development, not released yet.
 
@@ -17,11 +17,20 @@ The [specification](design/SPEC.md) and [PHP fixtures](conformance/README.md) de
 laravel-rust-word = { git = "https://github.com/bowerbird-si/laravel-rust-word" }
 ```
 
-```rust
-//! Quick start: the README shows this program, and CI builds and runs it.
+Fill a template in memory. An existing DOCX file can supply the bytes instead.
 
-fn main() {
-    println!("laravel-rust-word {}", laravel_rust_word::version());
+```rust
+//! Fill a DOCX template in memory.
+use laravel_rust_word::{Document, Template};
+
+fn main() -> std::io::Result<()> {
+    let mut doc = Document::default();
+    doc.section().text("Order ${number}");
+    let mut template = Template::open(&doc.docx()?)?;
+    template.set_value("number", "A-42", -1)?;
+    let bytes = template.save()?;
+    println!("Created {} bytes", bytes.len());
+    Ok(())
 }
 ```
 
@@ -44,7 +53,7 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 
 ## Differences from PHP
 
-These differences are proposed for review.
+The implementation follows these design decisions. Some features are still in development.
 
 - PDF rendering stays with an external renderer because PHP delegates it too.
 - RTF uses signed UTF-16 units so supplementary characters can round trip.

@@ -663,4 +663,4 @@ For the comparison, observe these distinctions.
 | Role | Session | Date | Evidence and handover |
 | --- | --- | --- | --- |
 | Specification | Bowerbird SI specification writer | 2026-12-30 | Inspected the pinned PHPWord source, tests and documentation and the math dependency. Wrote the behaviour contract, original inputs, observation harness and threat model. The implementation session receives this contract, public standards, published documentation and normalized observations only. |
-| Implementation | | | |
+| Implementation | Bowerbird SI implementation session | 2026-12-30 | Worked from the specification, synthetic cases and normalized observations. Used the oracle as a command only. |
