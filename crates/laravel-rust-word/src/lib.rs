@@ -28,3 +28,6 @@ mod conversion;
 pub use conversion::{colour, convert, html_rgb};
 mod document;
 pub use document::*;
+
+mod docx;
+mod parts;

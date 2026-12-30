@@ -1,91 +1,116 @@
 //! Document-owned sections, paragraphs and direct formatting.
 /// PhpWord document. Start with `Document::default()`.
-#[derive(Default,Debug,Clone)]
-pub struct Document{
- /// Sections in display order.
- pub sections:Vec<Section>,
- /// Named character styles in registration order.
- pub fonts:Vec<(String,Font)>,
+#[derive(Default, Debug, Clone)]
+pub struct Document {
+    /// Sections in display order.
+    pub sections: Vec<Section>,
+    /// Named character styles in registration order.
+    pub fonts: Vec<(String, Font)>,
 }
-impl Document{
- /// Append a section as in addSection, e.g. `doc.section().text("Hello")`.
- pub fn section(&mut self)->&mut Section{self.sections.push_mut(Section::default())}
- /// Register a named font once, e.g. `doc.font("Body", Font::default())`.
- pub fn font(&mut self,name:&str,font:Font)->usize{
- if let Some(i)=self.fonts.iter().position(|(n,_)|n==name){return i+1}
- self.fonts.push((name.into(),font));self.fonts.len()
- }
+impl Document {
+    /// Append a section as in addSection, e.g. `doc.section().text("Hello")`.
+    pub fn section(&mut self) -> &mut Section {
+        self.sections.push_mut(Section::default())
+    }
+    /// Register a named font once, e.g. `doc.font("Body", Font::default())`.
+    pub fn font(&mut self, name: &str, font: Font) -> usize {
+        if let Some(i) = self.fonts.iter().position(|(n, _)| n == name) {
+            return i + 1;
+        }
+        self.fonts.push((name.into(), font));
+        self.fonts.len()
+    }
 }
 /// Section layout in twips. `Page::default()` selects portrait A4.
-#[derive(Debug,Clone)]
-pub struct Page{
- /// Paper width.
- pub width:u32,
- /// Paper height.
- pub height:u32,
- /// Top, right, bottom and left margins.
- pub margins:[u32;4],
- /// Equal-width column count.
- pub columns:u16,
- /// Column spacing.
- pub gap:u32,
+#[derive(Debug, Clone)]
+pub struct Page {
+    /// Paper width.
+    pub width: u32,
+    /// Paper height.
+    pub height: u32,
+    /// Top, right, bottom and left margins.
+    pub margins: [u32; 4],
+    /// Equal-width column count.
+    pub columns: u16,
+    /// Column spacing.
+    pub gap: u32,
 }
-impl Default for Page{fn default()->Self{Self{width:11906,height:16838,margins:[1440;4],columns:1,gap:720}}}
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            width: 11906,
+            height: 16838,
+            margins: [1440; 4],
+            columns: 1,
+            gap: 720,
+        }
+    }
+}
 /// Section returned by `doc.section()`.
-#[derive(Default,Debug,Clone)]
-pub struct Section{
- /// Section style.
- pub page:Page,
- /// Body paragraphs.
- pub paragraphs:Vec<Paragraph>,
- /// Default header.
- pub header:Vec<Paragraph>,
- /// Default footer.
- pub footer:Vec<Paragraph>,
+#[derive(Default, Debug, Clone)]
+pub struct Section {
+    /// Section style.
+    pub page: Page,
+    /// Body paragraphs.
+    pub paragraphs: Vec<Paragraph>,
+    /// Default header.
+    pub header: Vec<Paragraph>,
+    /// Default footer.
+    pub footer: Vec<Paragraph>,
 }
-impl Section{
- /// Append a text run, e.g. `section.paragraph().push("Hi", font)`.
- pub fn paragraph(&mut self)->&mut Paragraph{self.paragraphs.push_mut(Paragraph::default())}
- /// Add standalone text, e.g. `section.text("Hi")`.
- pub fn text(&mut self,text:&str)->&mut Paragraph{self.paragraph().push(text,Font::default())}
+impl Section {
+    /// Append a text run, e.g. `section.paragraph().push("Hi", font)`.
+    pub fn paragraph(&mut self) -> &mut Paragraph {
+        self.paragraphs.push_mut(Paragraph::default())
+    }
+    /// Add standalone text, e.g. `section.text("Hi")`.
+    pub fn text(&mut self, text: &str) -> &mut Paragraph {
+        self.paragraph().push(text, Font::default())
+    }
 }
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
-#[derive(Default,Debug,Clone)]
-pub struct Paragraph{
- /// Named paragraph style.
- pub style:Option<String>,
- /// Inline text in insertion order.
- pub runs:Vec<Run>,
+#[derive(Default, Debug, Clone)]
+pub struct Paragraph {
+    /// Named paragraph style.
+    pub style: Option<String>,
+    /// Inline text in insertion order.
+    pub runs: Vec<Run>,
 }
-impl Paragraph{
- /// Append inline text as in addText, e.g. `p.push("Hi", Font::default())`.
- pub fn push(&mut self,text:&str,font:Font)->&mut Self{self.runs.push(Run{text:text.into(),font});self}
+impl Paragraph {
+    /// Append inline text as in addText, e.g. `p.push("Hi", Font::default())`.
+    pub fn push(&mut self, text: &str, font: Font) -> &mut Self {
+        self.runs.push(Run {
+            text: text.into(),
+            font,
+        });
+        self
+    }
 }
 /// Text with character formatting. See `Paragraph::push`.
-#[derive(Debug,Clone)]
-pub struct Run{
- /// Literal Unicode content.
- pub text:String,
- /// Character properties.
- pub font:Font,
+#[derive(Debug, Clone)]
+pub struct Run {
+    /// Literal Unicode content.
+    pub text: String,
+    /// Character properties.
+    pub font: Font,
 }
 /// Font style. `Font::default()` inherits all properties.
-#[derive(Default,Debug,Clone)]
-pub struct Font{
- /// Named character style.
- pub style:Option<String>,
- /// Typeface.
- pub name:Option<String>,
- /// Point size.
- pub size:Option<f64>,
- /// Six-digit RGB.
- pub colour:Option<String>,
- /// Bold override.
- pub bold:Option<bool>,
- /// Italic override.
- pub italic:Option<bool>,
- /// Strikeout override.
- pub strike:Option<bool>,
- /// Word underline style.
- pub underline:Option<String>,
+#[derive(Default, Debug, Clone)]
+pub struct Font {
+    /// Named character style.
+    pub style: Option<String>,
+    /// Typeface.
+    pub name: Option<String>,
+    /// Point size.
+    pub size: Option<f64>,
+    /// Six-digit RGB.
+    pub colour: Option<String>,
+    /// Bold override.
+    pub bold: Option<bool>,
+    /// Italic override.
+    pub italic: Option<bool>,
+    /// Strikeout override.
+    pub strike: Option<bool>,
+    /// Word underline style.
+    pub underline: Option<String>,
 }

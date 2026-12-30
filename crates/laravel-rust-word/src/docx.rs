@@ -1,0 +1,201 @@
+use crate::{Document, Font, Paragraph, parts::*};
+use std::{
+    collections::BTreeMap,
+    io::{self, Cursor, Write},
+};
+pub(crate) const MAX: usize = 128 << 20;
+pub(crate) fn invalid(s: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, s)
+}
+pub(crate) fn literal(x: &mut String, s: &str) -> io::Result<()> {
+    for c in s.chars() {
+        if x.len() > MAX - 6 {
+            return Err(invalid("output exceeds 128 MiB"));
+        }
+        match c {
+            '&' => x.push_str("&amp;"),
+            '<' => x.push_str("&lt;"),
+            '>' => x.push_str("&gt;"),
+            '"' => x.push_str("&quot;"),
+            '\r' => x.push_str("&#13;"),
+            '\n' | '\t' => x.push(c),
+            '\0'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => return Err(invalid("invalid XML character")),
+            _ => x.push(c),
+        }
+    }
+    Ok(())
+}
+fn prop(x: &mut String, tag: &str, value: Option<&str>) -> io::Result<()> {
+    if let Some(v) = value {
+        x.push_str(&format!("<w:{tag} w:val=\""));
+        literal(x, v)?;
+        x.push_str("\"/>")
+    }
+    Ok(())
+}
+fn font(x: &mut String, f: &Font) -> io::Result<()> {
+    x.push_str("<w:rPr>");
+    prop(x, "rStyle", f.style.as_deref())?;
+    if let Some(name) = &f.name {
+        x.push_str("<w:rFonts");
+        for attr in ["ascii", "hAnsi", "eastAsia", "cs"] {
+            x.push_str(&format!(" w:{attr}=\""));
+            literal(x, name)?;
+            x.push('"')
+        }
+        x.push_str("/>")
+    }
+    for (k, v) in [
+        ("b", f.bold),
+        ("bCs", f.bold),
+        ("i", f.italic),
+        ("iCs", f.italic),
+        ("strike", f.strike),
+    ] {
+        prop(x, k, v.map(|b| if b { "1" } else { "0" }))?
+    }
+    prop(x, "color", f.colour.as_deref())?;
+    if let Some(size) = f.size {
+        if !(0.5..=819.).contains(&size) {
+            return Err(invalid("invalid font size"));
+        }
+        let n = (size * 2.).round().to_string();
+        prop(x, "sz", Some(&n))?;
+        prop(x, "szCs", Some(&n))?
+    }
+    prop(x, "u", f.underline.as_deref())?;
+    x.push_str("</w:rPr>");
+    Ok(())
+}
+fn paragraphs(x: &mut String, ps: &[Paragraph]) -> io::Result<()> {
+    for p in ps {
+        if x.len() > MAX {
+            return Err(invalid("output exceeds 128 MiB"));
+        }
+        x.push_str("<w:p><w:pPr>");
+        prop(x, "pStyle", p.style.as_deref())?;
+        x.push_str("</w:pPr>");
+        for r in &p.runs {
+            if x.len() > MAX {
+                return Err(invalid("output exceeds 128 MiB"));
+            }
+            x.push_str("<w:r>");
+            font(x, &r.font)?;
+            x.push_str(r#"<w:t xml:space="preserve">"#);
+            literal(x, &r.text)?;
+            x.push_str("</w:t></w:r>")
+        }
+        x.push_str("</w:p>")
+    }
+    Ok(())
+}
+fn relation(id: &str, role: &str, target: &str) -> String {
+    format!(r#"<Relationship Id="{id}" Type="{RELNS}/{role}" Target="{target}"/>"#)
+}
+pub(crate) type Parts = BTreeMap<String, Vec<u8>>;
+pub(crate) fn pack(parts: &Parts) -> io::Result<Vec<u8>> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let mut left = MAX;
+    for (name, data) in parts {
+        left = left
+            .checked_sub(data.len())
+            .ok_or_else(|| invalid("output exceeds 128 MiB"))?;
+        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(data)?;
+    }
+    let out = zip.finish()?.into_inner();
+    if out.len() > MAX {
+        return Err(invalid("output exceeds 128 MiB"));
+    }
+    Ok(out)
+}
+impl Document {
+    /// Save a Word2007 package in memory, e.g. `let bytes = doc.docx()?;`.
+    pub fn docx(&self) -> io::Result<Vec<u8>> {
+        let mut parts = Parts::new();
+        parts.insert(
+            "_rels/.rels".into(),
+            format!(
+                "{RELSSTART}{}</Relationships>",
+                relation("doc", "officeDocument", "word/document.xml")
+            )
+            .into_bytes(),
+        );
+        let mut types = TYPESSTART.to_owned();
+        let mut rels = RELSSTART.to_owned() + &relation("styles", "styles", "styles.xml");
+        let mut styles = STYLESSTART.to_owned();
+        for (name, f) in &self.fonts {
+            styles.push_str(r#"<w:style w:type="character" w:styleId=""#);
+            literal(&mut styles, name)?;
+            styles.push_str("\">");
+            prop(&mut styles, "name", Some(name))?;
+            font(&mut styles, f)?;
+            styles.push_str("</w:style>");
+            if styles.len() > MAX {
+                return Err(invalid("styles too large"));
+            }
+        }
+        styles.push_str("</w:styles>");
+        let mut total = styles.len();
+        parts.insert("word/styles.xml".into(), styles.into_bytes());
+        let mut body = DOCSTART.to_owned();
+        for (i, s) in self.sections.iter().enumerate() {
+            paragraphs(&mut body, &s.paragraphs)?;
+            let last = i + 1 == self.sections.len();
+            if !last {
+                body.push_str("<w:p><w:pPr>")
+            }
+            body.push_str("<w:sectPr>");
+            for (kind, root, ps) in [("header", "hdr", &s.header), ("footer", "ftr", &s.footer)] {
+                if ps.is_empty() {
+                    continue;
+                }
+                if parts.len() >= 4093 {
+                    return Err(invalid("too many stories"));
+                }
+                let id = format!("{kind}{}", i + 1);
+                let name = format!("{id}.xml");
+                let mut x = format!(r#"<w:{root} xmlns:w="{WORDNS}">"#);
+                paragraphs(&mut x, ps)?;
+                x.push_str(&format!("</w:{root}>"));
+                total += x.len();
+                if total > MAX {
+                    return Err(invalid("stories too large"));
+                }
+                parts.insert(format!("word/{name}"), x.into_bytes());
+                rels.push_str(&relation(&id, kind, &name));
+                types.push_str(&format!(
+                    r#"<Override PartName="/word/{name}" ContentType="{CONTENTTYPE}{kind}+xml"/>"#
+                ));
+                body.push_str(&format!(r#"<w:{kind}Reference w:type="default" r:id="{id}"/>"#));
+            }
+            let p = &s.page;
+            if p.width == 0 || p.height == 0 || p.columns == 0 {
+                return Err(invalid("invalid page layout"));
+            }
+            let orientation = if p.width > p.height {
+                "landscape"
+            } else {
+                "portrait"
+            };
+            let [t, r, b, l] = p.margins;
+            body.push_str(&format!(r#"<w:pgSz w:w="{}" w:h="{}" w:orient="{orientation}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:num="{}" w:space="{}"/></w:sectPr>"#,p.width,p.height,p.columns,p.gap));
+            if !last {
+                body.push_str("</w:pPr></w:p>")
+            }
+            if body.len() > MAX {
+                return Err(invalid("document too large"));
+            }
+        }
+        parts.insert(
+            "word/document.xml".into(),
+            (body + "</w:body></w:document>").into_bytes(),
+        );
+        parts.insert("[Content_Types].xml".into(), (types + "</Types>").into_bytes());
+        parts.insert(
+            "word/_rels/document.xml.rels".into(),
+            (rels + "</Relationships>").into_bytes(),
+        );
+        pack(&parts)
+    }
+}
