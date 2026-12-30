@@ -42,7 +42,7 @@ mod odt;
 mod chart;
 mod legacy;
 mod rtf;
-pub use chart::{Chart, Series};
+pub use chart::{Chart, DataLabels, Series};
 mod math;
 pub use math::Atom;
 #[cfg(feature = "laravel")]
@@ -62,3 +62,7 @@ pub use paragraph::{Indentation, ParagraphFormat, TabStop};
 
 mod limits;
 pub use limits::{LimitError, PackageLimits};
+mod page;
+
+mod encoding;
+pub use encoding::TextEncoding;

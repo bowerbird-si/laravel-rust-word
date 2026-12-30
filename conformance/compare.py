@@ -232,7 +232,9 @@ def prepare(c, file):
             for key, value in opts[0].items():
                 if key == "colsNum" and isinstance(value, int) and 0 < value < 65536:
                     sec["page"][key] = value
-                elif key in ("orientation", "paperSize") and isinstance(value, str):
+                elif key in ("marginTop","marginRight","marginBottom","marginLeft","headerHeight","footerHeight","gutter","colsSpace","pageSizeW","pageSizeH","pageNumberingStart") and isinstance(value,int) and 0<=value<2**32:
+                    sec["page"][key]=value
+                elif key in ("orientation", "paperSize","breakType","vAlign") and isinstance(value, str):
                     sec["page"][key] = value
                 else:
                     unsupported.add("page." + key)

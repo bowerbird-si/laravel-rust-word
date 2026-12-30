@@ -167,19 +167,29 @@ fn observe(v: &V) -> io::Result<V> {
         p.header = a(&sec["header"]).iter().map(paragraph).collect();
         p.footer = a(&sec["footer"]).iter().map(paragraph).collect();
         let page = &sec["page"];
-        match s(&page["paperSize"]) {
-            "A5" => {
-                p.page.width = 8391;
-                p.page.height = 11906
-            }
-            "Letter" => {
-                p.page.width = 12240;
-                p.page.height = 15840
-            }
-            _ => {}
+        if let Some(name) = page["paperSize"].as_str() {
+            p.page.paper(name)?;
         }
-        if page["orientation"] == "landscape" {
-            std::mem::swap(&mut p.page.width, &mut p.page.height)
+        let val = |k: &str| page[k].as_u64().map(|n| n as u32);
+        for (i, k) in ["marginTop", "marginRight", "marginBottom", "marginLeft"]
+            .iter()
+            .enumerate()
+        {
+            if let Some(n) = val(k) {
+                p.page.margins[i] = n;
+            }
+        }
+        p.page.gutter = val("gutter").unwrap_or_default();
+        p.page.header_height = val("headerHeight").unwrap_or(720);
+        p.page.footer_height = val("footerHeight").unwrap_or(720);
+        p.page.gap = val("colsSpace").unwrap_or(720);
+        p.page.width = val("pageSizeW").unwrap_or(p.page.width);
+        p.page.height = val("pageSizeH").unwrap_or(p.page.height);
+        p.page.break_type = s(&page["breakType"]).into();
+        p.page.vertical = s(&page["vAlign"]).into();
+        p.page.number_start = val("pageNumberingStart");
+        if let Some(o) = page["orientation"].as_str() {
+            p.page.landscape(o == "landscape");
         }
         p.page.columns = page["colsNum"].as_u64().unwrap_or(1) as u16;
     }

@@ -12,9 +12,70 @@ pub struct Series {
     /// Numeric Y values.
     pub values: Vec<f64>,
 }
+/// Series labels, with values and categories enabled by default.
+#[derive(Clone, Debug, Default)]
+pub struct DataLabels {
+    /// Value labels.
+    pub value: Option<bool>,
+    /// Category labels.
+    pub category: Option<bool>,
+    /// Display legend keys.
+    pub legend_key: bool,
+    /// Display series names.
+    pub series_name: bool,
+    /// Display percentages.
+    pub percent: bool,
+    /// Display bubble sizes.
+    pub bubble_size: bool,
+    /// Connect labels to points.
+    pub leader_lines: bool,
+}
+impl DataLabels {
+    fn write(&self, x: &mut String) {
+        x.push_str("<c:dLbls>");
+        for (name, on) in [
+            ("showLegendKey", self.legend_key),
+            ("showVal", self.value.unwrap_or(true)),
+            ("showCatName", self.category.unwrap_or(true)),
+            ("showSerName", self.series_name),
+            ("showPercent", self.percent),
+            ("showBubbleSize", self.bubble_size),
+            ("showLeaderLines", self.leader_lines),
+        ] {
+            x.push_str(&format!(r#"<c:{name} val="{}"/>"#, u8::from(on)));
+        }
+        x.push_str("</c:dLbls>");
+    }
+}
+fn chart_title(x: &mut String, title: &str) -> io::Result<()> {
+    if !title.is_empty() {
+        x.push_str("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr/><a:t>");
+        literal(x, title)?;
+        x.push_str("</a:t></a:r><a:endParaRPr/></a:p></c:rich></c:tx></c:title>");
+    }
+    Ok(())
+}
 /// Inline chart. Set `kind` to `"line"` for a line chart.
 #[derive(Clone, Debug, Default)]
 pub struct Chart {
+    /// Series data labels.
+    pub labels: DataLabels,
+    /// Category axis title.
+    pub category_title: String,
+    /// Value axis title.
+    pub value_title: String,
+    /// Major category grid lines.
+    pub grid_x: bool,
+    /// Major value grid lines.
+    pub grid_y: bool,
+    /// Show tick labels.
+    pub show_axis_labels: bool,
+    /// Major tick position.
+    pub major_tick: String,
+    /// Category tick label position.
+    pub category_label_position: String,
+    /// Value tick label position.
+    pub value_label_position: String,
     /// Chart family.
     pub kind: String,
     /// Visible title.
@@ -36,11 +97,7 @@ impl Chart {
     }
     pub(crate) fn xml(&self) -> io::Result<Vec<u8>> {
         let mut x = format!(r#"<c:chartSpace xmlns:c="{CHART}" xmlns:a="{DRAWING}"><c:chart>"#);
-        if !self.title.is_empty() {
-            x.push_str("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>");
-            literal(&mut x, &self.title)?;
-            x.push_str("</a:t></a:r></a:p></c:rich></c:tx></c:title>")
-        }
+        chart_title(&mut x, &self.title)?;
         let (k, group) = if let Some(k) = self.kind.strip_prefix("percent_stacked_") {
             (k, "percentStacked")
         } else if let Some(k) = self.kind.strip_prefix("stacked_") {
@@ -64,6 +121,7 @@ impl Chart {
         };
         let axes = !matches!(kind, "pie" | "doughnut");
         x.push_str(&format!("<c:plotArea><c:layout/><c:{kind}Chart>{extra}"));
+        x.push_str(&format!(r#"<c:varyColors val="{}"/>"#, u8::from(!axes)));
         if self.series.is_empty() {
             return Err(invalid("missing chart series"));
         }
@@ -74,6 +132,7 @@ impl Chart {
                 literal(&mut x, &s.name)?;
                 x.push_str("</c:v></c:tx>")
             }
+            self.labels.write(&mut x);
             let (a, b, lit) = if kind == "scatter" {
                 ("xVal", "yVal", "numLit")
             } else {
@@ -126,7 +185,24 @@ impl Chart {
                 } else {
                     "valAx"
                 };
-                x.push_str(&format!(r#"<c:{tag}><c:axId val="{}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="{pos}"/><c:crossAx val="{}"/></c:{tag}>"#,i+1,2-i))
+                x.push_str(&format!(r#"<c:{tag}><c:axId val="{}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{pos}"/>"#,i+1));
+                if [self.grid_x, self.grid_y][i] {
+                    x.push_str("<c:majorGridlines/>");
+                }
+                chart_title(&mut x, [&self.category_title, &self.value_title][i])?;
+                let tick = match self.major_tick.as_str() {
+                    t @ ("in" | "out" | "cross") => t,
+                    _ => "none",
+                };
+                let label = if self.show_axis_labels {
+                    match [&self.category_label_position, &self.value_label_position][i].as_str() {
+                        l @ ("low" | "high") => l,
+                        _ => "nextTo",
+                    }
+                } else {
+                    "none"
+                };
+                x.push_str(&format!(r#"<c:majorTickMark val="{tick}"/><c:minorTickMark val="none"/><c:tickLblPos val="{label}"/><c:crossAx val="{}"/><c:crosses val="autoZero"/></c:{tag}>"#,2-i));
             }
         }
         x.push_str("</c:plotArea>");

@@ -6,6 +6,12 @@ fn scatter() -> Result<(), Box<dyn std::error::Error>> {
     let mut d = Document::default();
     d.section().paragraph().chart = Some(Chart {
         kind: "scatter".into(),
+        grid_y: true,
+        value_title: "Rainfall".into(),
+        labels: laravel_rust_word::DataLabels {
+            percent: true,
+            ..Default::default()
+        },
         title: "Water & ice".into(),
         series: vec![Series {
             name: "Rain".into(),
@@ -18,6 +24,11 @@ fn scatter() -> Result<(), Box<dyn std::error::Error>> {
     let mut xml = String::new();
     zip.by_name("word/charts/chart1.xml")?.read_to_string(&mut xml)?;
     roxmltree::Document::parse(&xml)?;
+    assert!(
+        xml.contains("<c:majorGridlines/>")
+            && xml.contains("Rainfall")
+            && xml.contains(r#"<c:showPercent val="1"/>"#)
+    );
     assert!(
         xml.contains("<c:xVal><c:numLit>")
             && xml.contains("Water &amp; ice")

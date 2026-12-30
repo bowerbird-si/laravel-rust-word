@@ -257,7 +257,21 @@ impl Document {
                 "portrait"
             };
             let [t, r, b, l] = p.margins;
-            body.push_str(&format!(r#"<w:pgSz w:w="{}" w:h="{}" w:orient="{orientation}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:num="{}" w:space="{}"/></w:sectPr>"#,p.width,p.height,p.columns,p.gap));
+            if matches!(
+                p.break_type.as_str(),
+                "nextPage" | "continuous" | "nextColumn" | "evenPage" | "oddPage"
+            ) {
+                prop(&mut body, "type", Some(&p.break_type))?;
+            }
+            body.push_str(&format!(r#"<w:pgSz w:w="{}" w:h="{}" w:orient="{orientation}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="{}" w:footer="{}" w:gutter="{}"/>"#,p.width,p.height,p.header_height,p.footer_height,p.gutter));
+            if let Some(start) = p.number_start {
+                body.push_str(&format!(r#"<w:pgNumType w:start="{start}"/>"#));
+            }
+            body.push_str(&format!(r#"<w:cols w:num="{}" w:space="{}"/>"#, p.columns, p.gap));
+            if matches!(p.vertical.as_str(), "top" | "center" | "both" | "bottom") {
+                prop(&mut body, "vAlign", Some(&p.vertical))?;
+            }
+            body.push_str("</w:sectPr>");
             if !last {
                 body.push_str("</w:pPr></w:p>")
             }

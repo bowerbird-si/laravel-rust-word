@@ -27,6 +27,18 @@ impl Document {
 /// Section layout in twips. `Page::default()` selects portrait A4.
 #[derive(Debug, Clone)]
 pub struct Page {
+    /// Binding space in twips.
+    pub gutter: u32,
+    /// Header distance from edge.
+    pub header_height: u32,
+    /// Footer distance from edge.
+    pub footer_height: u32,
+    /// Section break type.
+    pub break_type: String,
+    /// Vertical alignment.
+    pub vertical: String,
+    /// Page number restart.
+    pub number_start: Option<u32>,
     /// Paper width.
     pub width: u32,
     /// Paper height.
@@ -42,6 +54,12 @@ impl Default for Page {
     fn default() -> Self {
         Self {
             width: 11906,
+            gutter: 0,
+            header_height: 720,
+            footer_height: 720,
+            break_type: String::new(),
+            vertical: String::new(),
+            number_start: None,
             height: 16838,
             margins: [1440; 4],
             columns: 1,

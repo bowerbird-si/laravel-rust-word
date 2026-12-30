@@ -83,7 +83,15 @@ fn layout(s: &mut Section, n: roxmltree::Node<'_, '_>) {
                 s.page.width = value("w", s.page.width);
                 s.page.height = value("h", s.page.height)
             }
-            "pgMar" => s.page.margins = ["top", "right", "bottom", "left"].map(|k| value(k, 1440)),
+            "pgMar" => {
+                s.page.margins = ["top", "right", "bottom", "left"].map(|k| value(k, 1440));
+                s.page.header_height = value("header", 720);
+                s.page.footer_height = value("footer", 720);
+                s.page.gutter = value("gutter", 0);
+            }
+            "type" => s.page.break_type = p.attribute((WORDNS, "val")).unwrap_or_default().into(),
+            "vAlign" => s.page.vertical = p.attribute((WORDNS, "val")).unwrap_or_default().into(),
+            "pgNumType" => s.page.number_start = p.attribute((WORDNS, "start")).and_then(|v| v.parse().ok()),
             "cols" => {
                 s.page.columns = u16::try_from(value("num", 1)).unwrap_or(1);
                 s.page.gap = value("space", 720)
