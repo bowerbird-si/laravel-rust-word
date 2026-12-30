@@ -7,6 +7,8 @@ use std::io;
 /// Editing and display preferences for one document.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
+    /// Set via Settings::set_editing_password.
+    pub verifier: crate::EditingVerifier,
     /// Zoom percentage (zero selects 100).
     pub zoom: u16,
     /// Zoom preset.
@@ -105,7 +107,8 @@ impl Settings {
                 return Err(invalid("invalid editing mode"));
             }
             x.push_str(&format!(
-                r#"<w:documentProtection w:edit="{mode}" w:enforcement="1"/>"#
+                r#"<w:documentProtection w:edit="{mode}" w:enforcement="1"{}/>"#,
+                self.verifier.attributes()
             ));
         }
         prop(&mut x, "defaultTabStop", Some("708"))?;

@@ -575,6 +575,13 @@ fn observe(v: &V) -> io::Result<V> {
     let config = &v["config"];
     let set = &mut d.settings;
     d.editing = v["editing"].as_str().map(String::from);
+    if let Some(opts) = v["protection"].as_object() {
+        set.set_editing_password(
+            opts.get("password").and_then(V::as_str).unwrap_or_default(),
+            opts.get("salt").and_then(V::as_str).map(str::as_bytes),
+            opts.get("spinCount").and_then(V::as_u64).unwrap_or_default() as u32,
+        )?;
+    }
     set.zoom = config["zoom"].as_u64().unwrap_or_default() as u16;
     set.zoom_mode = s(&config["zoomMode"]).into();
     set.compatibility = config["compatibility"].as_u64().unwrap_or_default() as u16;
@@ -944,7 +951,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="inline checkbox"{"BadMethodCallException"}else if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"|"missing chart data"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="inline checkbox"{"BadMethodCallException"}else if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"|"missing chart data"|"invalid protection options"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())
