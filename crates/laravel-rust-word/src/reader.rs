@@ -95,7 +95,11 @@ fn layout(s: &mut Section, n: roxmltree::Node<'_, '_>) {
 impl Document {
     /// Read Word2007 paragraphs, e.g. `let doc = Document::from_docx(&bytes)?;`.
     pub fn from_docx(bytes: &[u8]) -> io::Result<Self> {
-        let t = Template::open_package(bytes, false)?;
+        Self::from_docx_with_limits(bytes, Default::default())
+    }
+    /// Read a Word2007 document with caller-selected package budgets.
+    pub fn from_docx_with_limits(bytes: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
+        let t = Template::open_package(bytes, false, limits)?;
         let mut d = Document::default();
         let xml = parse(&t.parts[&t.stories[0]])?;
         let body = xml
@@ -125,7 +129,7 @@ impl Document {
 impl Document {
     /// Extract trimmed default macros from direct body paragraphs, preserving duplicates.
     pub fn extract_variables(bytes: &[u8]) -> io::Result<Vec<String>> {
-        let t = Template::open_package(bytes, false)?;
+        let t = Template::open_package(bytes, false, Default::default())?;
         let doc = parse(&t.parts[&t.stories[0]])?;
         let body = doc
             .root_element()

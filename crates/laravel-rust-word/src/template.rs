@@ -8,17 +8,19 @@ use std::{
     ops::Range,
 };
 const ENTRY: usize = 32 << 20;
-pub(crate) fn unpack(data: &[u8]) -> io::Result<Parts> {
-    if data.len() > ENTRY {
-        return Err(invalid("input exceeds 32 MiB"));
+pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Parts> {
+    use crate::limits::limit;
+    let limits = limits.effective();
+    if data.len() > limits.input_bytes {
+        return Err(limit("input bytes", limits.input_bytes));
     }
     let mut zip = zip::ZipArchive::new(Cursor::new(data))?;
-    if zip.len() > 4096 {
-        return Err(invalid("archive exceeds 4096 entries"));
+    if zip.len() > limits.entries {
+        return Err(limit("entries", limits.entries));
     }
     let mut parts = Parts::new();
     let mut seen = HashSet::new();
-    let mut left = MAX;
+    let mut left = limits.expanded_bytes;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i)?;
         let name = f.name().strip_suffix('/').unwrap_or(f.name()).to_owned();
@@ -34,8 +36,11 @@ pub(crate) fn unpack(data: &[u8]) -> io::Result<Parts> {
         if f.is_dir() {
             continue;
         }
-        if f.size() > ENTRY.min(left) as u64 {
-            return Err(invalid("expanded archive limit"));
+        if f.size() > limits.entry_bytes as u64 {
+            return Err(limit("entry bytes", limits.entry_bytes));
+        }
+        if f.size() > left as u64 {
+            return Err(limit("expanded bytes", limits.expanded_bytes));
         }
         let size = f.size() as usize;
         let mut buf = Vec::new();
@@ -59,6 +64,9 @@ pub(crate) fn parse(b: &[u8]) -> io::Result<roxmltree::Document<'_>> {
     )
     .map_err(|_| invalid("invalid XML"))?;
     for n in doc.descendants() {
+        if n.is_pi() {
+            return Err(invalid("XML processing instruction"));
+        }
         if n.attributes().len() > 256 || n.ancestors().nth(129).is_some() {
             return Err(invalid("XML limit"));
         }
@@ -88,10 +96,14 @@ fn append(out: &mut String, s: &str) -> io::Result<()> {
 impl Template {
     /// Load an in-memory Word2007 document, e.g. `Template::open(&bytes)?`.
     pub fn open(data: &[u8]) -> io::Result<Self> {
-        Self::open_package(data, true)
+        Self::open_with_limits(data, Default::default())
     }
-    pub(crate) fn open_package(data: &[u8], repair: bool) -> io::Result<Self> {
-        let mut parts = unpack(data)?;
+    /// Load a template using caller-selected package budgets.
+    pub fn open_with_limits(data: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
+        Self::open_package(data, true, limits)
+    }
+    pub(crate) fn open_package(data: &[u8], repair: bool, limits: crate::PackageLimits) -> io::Result<Self> {
+        let mut parts = unpack(data, limits)?;
         let types = parse(
             parts
                 .get("[Content_Types].xml")
@@ -668,5 +680,48 @@ impl Template {
         }
         let pairs: Vec<_> = names.iter().map(|&k| (k, value)).collect();
         self.set_values(&pairs)
+    }
+}
+
+impl Template {
+    /// Clone a row group per record and fill its indexed placeholders in one pass.
+    /// Missing fields keep their indexed names. Replacement text is literal.
+    pub fn fill_rows(&mut self, name: &str, rows: &[&[(&str, &str)]]) -> io::Result<()> {
+        let mut next = Self {
+            parts: self.parts.clone(),
+            stories: self.stories.clone(),
+            left: self.left.clone(),
+            right: self.right.clone(),
+        };
+        next.clone_row(name, rows.len())?;
+        let mut fields = 0usize;
+        let mut values = Vec::new();
+        for row in rows {
+            fields = fields.saturating_add(row.len());
+            if fields > 1_000_000 {
+                return Err(invalid("row field limit"));
+            }
+            values.push(row.iter().copied().collect::<HashMap<_, _>>());
+        }
+        let mut size = next.parts.values().map(Vec::len).sum::<usize>();
+        for part in &next.stories {
+            let src = &next.parts[part];
+            if let Some(out) = next.scan(src, false, |key| {
+                let (key, suffix) = key.rsplit_once('#')?;
+                if suffix.starts_with(['0', '+']) {
+                    return None;
+                }
+                let n = suffix.parse::<usize>().ok()?.checked_sub(1)?;
+                values.get(n)?.get(key).copied()
+            })? {
+                size = size - src.len() + out.len();
+                if size > MAX {
+                    return Err(invalid("row output limit"));
+                }
+                next.parts.insert(part.clone(), out);
+            }
+        }
+        self.parts = next.parts;
+        Ok(())
     }
 }

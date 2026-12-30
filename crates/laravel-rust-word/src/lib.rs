@@ -56,3 +56,6 @@ mod media;
 pub use media::ImageOptions;
 mod files;
 mod repair;
+
+mod limits;
+pub use limits::{LimitError, PackageLimits};

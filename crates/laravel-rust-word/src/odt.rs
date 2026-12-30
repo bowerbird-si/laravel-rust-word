@@ -128,7 +128,11 @@ impl Document {
     }
     /// Import OpenDocument text, e.g. `Document::from_odt(&bytes)?`.
     pub fn from_odt(data: &[u8]) -> io::Result<Self> {
-        let parts = unpack(data)?;
+        Self::from_odt_with_limits(data, Default::default())
+    }
+    /// Read OpenDocument text with caller-selected package budgets.
+    pub fn from_odt_with_limits(data: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
+        let parts = unpack(data, limits)?;
         if parts.get("mimetype").map(Vec::as_slice) != Some(ODMIME.as_bytes()) {
             return Err(invalid("expected ODT"));
         }

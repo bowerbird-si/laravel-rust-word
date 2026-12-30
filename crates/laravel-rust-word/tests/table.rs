@@ -30,3 +30,17 @@ fn required_table_properties() -> std::io::Result<()> {
     assert!(body.contains("<w:tblPr/><w:tblGrid>"));
     Ok(())
 }
+
+#[test]
+fn fill_rows() -> std::io::Result<()> {
+    let mut d = Document::default();
+    let mut table = Table::default();
+    table
+        .rows
+        .push(vec![Cell::text(900, "${x}"), Cell::text(900, "${y}")]);
+    d.section().paragraph().table = Some(table);
+    let mut t = Template::open(&d.docx()?)?;
+    t.fill_rows("x", &[&[("x", "A"), ("y", "B")], &[("x", "C")]])?;
+    assert_eq!(t.variables()?, vec![("y#2".into(), 1)]);
+    Ok(())
+}
