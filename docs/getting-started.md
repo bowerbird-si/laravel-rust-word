@@ -70,6 +70,14 @@ Block names and delimiters are literal. A block name matches regardless of case,
 
 Read a document through `Format::read` and select DOCX, ODT, HTML or RTF on the writer. Word 97 is input only. Use template editing when you need untouched Word parts to survive. A conversion reconstructs the content model and can lose page layout, drawing details and embedded objects.
 
+The DOCX reader accepts DOCM, DOTX and DOTM main parts. Writing the imported model creates a new DOCX without VBA. Saving an edited template preserves unrelated parts and can retain VBA. Use trusted templates.
+
+The reader unwraps content controls and takes the first markup compatibility choice, or the fallback if no choice exists. Grouped text boxes share a frame. A page break or text box sharing a paragraph with text becomes a separate block. Links keep HTTP, HTTPS, mail, telephone and bookmark targets. Other links become plain text.
+
+Missing notes and unreadable embedded images are skipped. Unsupported chart and settings details can be omitted. Package integrity checks still apply to optional parts. Invalid XML, forbidden directives, checksum errors and resource limits can stop the import.
+
+The binary DOC reader extracts the main Word 97–2003 story and direct bold formatting. It keeps field results, drops object and note markers, and turns cell, row and column boundaries into paragraphs. It omits secondary stories and embedded objects. Word 6/95 and encrypted documents are unsupported.
+
 HTML skips print headers and footers by default. Set `HtmlOptions::include_headers_and_footers` to include the default stories in header and footer elements around each section. Fields display their stored result. Page counters without a result stay empty. Formulas use MathML with a readable alternative in HTML, an embedded formula in ODT and linear text in RTF. ODT and HTML use nested lists. RTF records list levels and numbering in the document list table.
 
 ## Next

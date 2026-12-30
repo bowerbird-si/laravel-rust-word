@@ -41,6 +41,10 @@ CI builds and runs it.
 
 Enable the `laravel` feature. Add text with `doc.section().text("Order A-42")` and return `WordConfig::default().download(&doc, "order")?` from your handler. See [Getting started](docs/getting-started.md) for storage, configuration and repeated template blocks.
 
+## Convert documents
+
+Read DOCX, DOCM, DOTX, DOTM, ODT, HTML, RTF or the main text of Word 97–2003 DOC files. Write DOCX, ODT, HTML or RTF. A new DOCX omits macros. Editing a template preserves untouched parts, including macros. See [Conversion limits](docs/getting-started.md#convert-a-document).
+
 ## PHP parity
 
 <!-- kit:parity -->
@@ -91,7 +95,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-word/blob/main/docs
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-70 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+73 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
