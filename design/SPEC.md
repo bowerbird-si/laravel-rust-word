@@ -214,8 +214,8 @@ instance restarts. Serialize `w:numPr` with ilvl and numId and resolve both defi
 
 Add rows to a named or inline table, then cells to a row (or to the table's latest row).
 Expose ordered rows, cells and styles. The column count is the largest physical cell count.
-Unless columnWidths is supplied, use the widths of the first row reaching that maximum for
-`w:tblGrid`. Do not count extra columns for gridSpan in that query. Adding a cell without an existing row is invalid. Keep a paragraph at the
+Use the widths of the first row reaching that maximum for `w:tblGrid` and ODT table columns.
+The table-level columnWidths setting has no effect. Do not count extra columns for gridSpan in that query. Adding a cell without an existing row is invalid. Keep a paragraph at the
 end of each cell, also after nested tables. An empty table has no data rows.
 
 | Scope | Options and meaning |
@@ -663,4 +663,4 @@ For the comparison, observe these distinctions.
 | Role | Session | Date | Evidence and handover |
 | --- | --- | --- | --- |
 | Specification | Bowerbird SI specification writer | 2026-12-30 | Inspected the pinned PHPWord source, tests and documentation and the math dependency. Wrote the behaviour contract, original inputs, observation harness and threat model. The implementation session receives this contract, public standards, published documentation and normalized observations only. |
-| Implementation | Bowerbird SI implementation session | 2026-12-30 | Worked from the specification, synthetic cases and normalized observations. Used the oracle as a command only. |
+| Implementation | Bowerbird SI implementation session | 2026-12-30 | Worked from the specification, synthetic cases and normalized observations. Used the oracle as a command only. The orchestrator corrected columnWidths in prose based on tables-columnwidths. |

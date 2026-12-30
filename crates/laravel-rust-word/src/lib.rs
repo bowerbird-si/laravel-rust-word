@@ -56,7 +56,9 @@ mod adapter;
 #[cfg(feature = "laravel")]
 pub use adapter::WordConfig;
 mod table;
+mod tableformat;
 pub use table::{Cell, Table};
+pub use tableformat::{CellFormat, RowFormat, Shading, TableFormat, TablePosition};
 mod complex;
 mod media;
 pub use media::ImageOptions;

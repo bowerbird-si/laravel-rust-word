@@ -6,6 +6,10 @@ use std::io;
 /// An ordered Word table. Append a vector of cells to `table.rows`.
 #[derive(Default, Debug, Clone)]
 pub struct Table {
+    /// Direct table properties.
+    pub format: Option<crate::TableFormat>,
+    /// Row properties by physical index.
+    pub row_formats: Vec<crate::RowFormat>,
     /// Physical rows in reading order.
     pub rows: Vec<Vec<Cell>>,
     /// Optional border width in eighths of a point.
@@ -14,6 +18,8 @@ pub struct Table {
 /// A single table cell, e.g. `Cell::text(1600, "Item")`.
 #[derive(Default, Debug, Clone)]
 pub struct Cell {
+    /// Direct properties.
+    pub format: crate::CellFormat,
     /// Width in twips.
     pub width: u32,
     /// Number of grid columns occupied.
@@ -46,17 +52,13 @@ impl Table {
             return Err(invalid("table depth"));
         }
         x.push_str("<w:tbl>");
-        if self.border.is_none() {
+        if self.format.is_none() && self.border.is_none() {
             x.push_str("<w:tblPr/>");
-        }
-        if let Some(size) = self.border {
-            x.push_str("<w:tblPr><w:tblBorders>");
-            for edge in ["top", "left", "bottom", "right", "insideH", "insideV"] {
-                x.push_str(&format!(
-                    r#"<w:{edge} w:val="single" w:sz="{size}" w:color="000000"/>"#
-                ))
-            }
-            x.push_str("</w:tblBorders></w:tblPr>")
+        } else {
+            self.format
+                .as_ref()
+                .unwrap_or(&crate::TableFormat::default())
+                .write(x, self.border)?;
         }
         x.push_str("<w:tblGrid>");
         let mut grid = &[][..];
@@ -69,8 +71,13 @@ impl Table {
             x.push_str(&format!(r#"<w:gridCol w:w="{}"/>"#, cell.width))
         }
         x.push_str("</w:tblGrid>");
-        for row in &self.rows {
-            x.push_str("<w:tr><w:trPr/>");
+        for (i, row) in self.rows.iter().enumerate() {
+            x.push_str("<w:tr>");
+            if let Some(f) = self.row_formats.get(i) {
+                f.write(x);
+            } else {
+                x.push_str("<w:trPr/>");
+            }
             for c in row {
                 if x.len() > MAX {
                     return Err(invalid("table limit"));
@@ -88,7 +95,8 @@ impl Table {
                     }
                     x.push_str(&format!(r#"<w:vMerge w:val="{m}"/>"#))
                 }
-                x.push_str("<w:noWrap/></w:tcPr>");
+                c.format.write(x)?;
+                x.push_str("</w:tcPr>");
                 if c.content.iter().any(|p| p.chart.is_some()) {
                     return Err(invalid("nested chart unsupported"));
                 }

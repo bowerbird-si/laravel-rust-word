@@ -135,7 +135,7 @@ core = false
 
 [[ability]]
 id = "tables"
-upstream = "Tables, rows, cells, widths and layout"
+upstream = "Tables, rows, cells, widths and layout. PHP accepts columnWidths without using it. Set widths on cells."
 status = "planned"
 core = true
 
@@ -532,4 +532,46 @@ id = "required-numbering-tab-position"
 upstream = "Word2007 list marker tab stops"
 status = "diverged"
 reason = "PHP writes invalid XML here. CT_TabStop requires w:pos. Use zero for an unspecified numbering tab."
+core = false
+
+[[ability]]
+id = "properties-before-grid"
+upstream = "Word2007 properties-before-grid"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_Tbl places table properties before the grid."
+core = false
+
+[[ability]]
+id = "table-shading-location"
+upstream = "Word2007 table-shading-location"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use table shading inside tblPr in place of a direct tcPr child of tbl."
+core = false
+
+[[ability]]
+id = "table-property-order"
+upstream = "Word2007 table-property-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use CT_TblPrBase element order."
+core = false
+
+[[ability]]
+id = "cell-property-order"
+upstream = "Word2007 cell-property-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use CT_TcPrBase element order."
+core = false
+
+[[ability]]
+id = "table-border-order"
+upstream = "Word2007 table-border-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_TblBorders places bottom before right."
+core = false
+
+[[ability]]
+id = "table-margin-order"
+upstream = "Word2007 table-margin-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. CT_TblCellMar places bottom before right."
 core = false

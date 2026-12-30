@@ -120,6 +120,47 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     };
     if let Some(rows) = v["rows"].as_array() {
         p.table = Some(laravel_rust_word::Table {
+            format: v["tableStyle"].as_object().map(|_| {
+                let f = &v["tableStyle"];
+                let num = |key: &str| f[key].as_u64().map(|n| n as u32);
+                laravel_rust_word::TableFormat {
+                    name: s(&f["name"]).into(),
+                    unit: s(&f["unit"]).into(),
+                    width: num("width").unwrap_or_default(),
+                    layout: s(&f["layout"]).into(),
+                    alignment: s(&f["alignment"]).into(),
+                    background: s(&f["bgColor"]).into(),
+                    border_color: s(&f["borderColor"]).into(),
+                    bidi_visual: f["bidiVisual"] == true,
+                    cell_margin: num("cellMargin"),
+                    cell_spacing: num("cellSpacing"),
+                    inside_h: num("borderInsideHSize").map(|n| n as u16),
+                    indent: f["indent"].as_object().map(|_| {
+                        (
+                            integer(&f["indent"]["value"]).unwrap_or_default(),
+                            s(&f["indent"]["type"]).into(),
+                        )
+                    }),
+                    position: f["position"].as_object().map(|_| {
+                        let q = &f["position"];
+                        laravel_rust_word::TablePosition {
+                            horizontal: s(&q["horzAnchor"]).into(),
+                            vertical: s(&q["vertAnchor"]).into(),
+                            x: integer(&q["tblpX"]),
+                            y: integer(&q["tblpY"]),
+                        }
+                    }),
+                }
+            }),
+            row_formats: a(&v["rowStyles"])
+                .iter()
+                .map(|r| laravel_rust_word::RowFormat {
+                    height: r["height"].as_u64().map(|n| n as u32),
+                    header: r["tblHeader"] == true,
+                    exact: r["exactHeight"] == true,
+                    cant_split: r["cantSplit"] == true,
+                })
+                .collect(),
             border: v["border"].as_u64().map(|n| n as u16),
             rows: rows
                 .iter()
@@ -128,6 +169,35 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                         .iter()
                         .map(|c| {
                             Ok::<_, io::Error>(laravel_rust_word::Cell {
+                                format: {
+                                    let f = &c["style"];
+                                    let sides = ["Top", "Left", "Bottom", "Right"];
+                                    let shade = &f["shading"];
+                                    laravel_rust_word::CellFormat {
+                                        vertical: s(&f["vAlign"]).into(),
+                                        direction: s(&f["textDirection"]).into(),
+                                        no_wrap: f["noWrap"].as_bool(),
+                                        padding: sides
+                                            .map(|k| f[format!("padding{k}")].as_u64().map(|n| n as u32)),
+                                        borders: sides.map(|k| {
+                                            f[format!("border{k}Size")]
+                                                .as_u64()
+                                                .map(|n| (n as u16, s(&f[format!("border{k}Color")]).into()))
+                                        }),
+                                        shading: if shade.is_object() || f["bgColor"].is_string() {
+                                            Some(laravel_rust_word::Shading {
+                                                fill: shade["fill"]
+                                                    .as_str()
+                                                    .unwrap_or_else(|| s(&f["bgColor"]))
+                                                    .into(),
+                                                pattern: s(&shade["pattern"]).into(),
+                                                color: s(&shade["color"]).into(),
+                                            })
+                                        } else {
+                                            None
+                                        },
+                                    }
+                                },
                                 width: c["width"].as_u64().unwrap_or_default() as u32,
                                 span: c["span"].as_u64().unwrap_or_default() as u16,
                                 merge: c["merge"].as_str().filter(|s| !s.is_empty()).map(String::from),
@@ -355,7 +425,7 @@ fn observe(v: &V) -> io::Result<V> {
                     key,
                     &laravel_rust_word::Table {
                         rows: vec![vec![laravel_rust_word::Cell::text(1200, s(&op[2]))]],
-                        border: None,
+                        ..laravel_rust_word::Table::default()
                     },
                 )?,
                 "setChart" => t.set_chart(
@@ -455,7 +525,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid shading pattern"{"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

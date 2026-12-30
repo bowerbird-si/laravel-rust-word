@@ -8,8 +8,30 @@ def standard_tables(expected):
         if not isinstance(node, list) or len(node) < 2:
             return
         if node[0] == "w:tbl" and len(node) > 2 and node[2][:1] == ["w:tblGrid"]:
-            node.insert(2, ["w:tblPr", []])
-            applied.add("required-table-properties")
+            if len(node) > 3 and node[3][:1] == ["w:tblPr"]:
+                node[2], node[3] = node[3], node[2]
+                applied.add("properties-before-grid")
+            elif not any(c[:1] == ["w:tblPr"] for c in node[2:]):
+                node.insert(2, ["w:tblPr", []])
+                applied.add("required-table-properties")
+        if (node[0] == "w:tbl" and len(node)>4 and node[2][0]=="w:tblPr" and node[3][0]=="w:tblGrid"
+                and node[4][:2]==["w:tcPr",[]] and len(node[4])==3 and node[4][2][0]=="w:shd"):
+            node[2].append(node.pop(4)[2])
+            applied.add("table-shading-location")
+        orders = {
+            "w:tblPr": ("table-property-order", "tblStyle tblpPr bidiVisual tblW jc tblCellSpacing tblInd tblBorders shd tblLayout tblCellMar"),
+            "w:tblBorders": ("table-border-order", "top left bottom right insideH insideV"),
+            "w:tblCellMar": ("table-margin-order", "top left bottom right"),
+            "w:tcPr": ("cell-property-order","tcW gridSpan vMerge tcBorders shd noWrap tcMar textDirection vAlign"),
+        }
+        if isinstance(node[0],str) and node[0] in orders:
+            rule, keys = orders[node[0]]
+            order = ["w:"+key for key in keys.split()]
+            if all(c[0] in order for c in node[2:]):
+                children = sorted(node[2:],key=lambda c:order.index(c[0]))
+                if children != node[2:]:
+                    node[2:] = children
+                    applied.add(rule)
         if node[0] == "w:tblGrid":
             for col in node[2:]:
                 if col[:1] == ["w:gridCol"] and isinstance(col[1], dict) and col[1].get("w:type") == "dxa":

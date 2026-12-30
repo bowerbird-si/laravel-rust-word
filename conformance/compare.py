@@ -285,17 +285,29 @@ def prepare(c, file):
                 ps.append({"field":args[0]})
             elif kind == "Table":
                 rows = []
+                rowstyles = []
                 for row in children:
                     cells = []
                     for cell in row[2] if len(row) > 2 else []:
                         options = cell[1] if len(cell)>1 else []
                         style = options[1] if len(options)>1 and isinstance(options[1],dict) else {}
-                        cells.append({"width": options[0] if options and isinstance(options[0],int) and options[0]>=0 else 0,
+                        cells.append({"style":style,"width": options[0] if options and isinstance(options[0],int) and options[0]>=0 else 0,
                                       "merge": style.get("vMerge") or "", "span":style.get("gridSpan") or 0,
                                       "content":story(cell[2] if len(cell)>2 else [])})
                     rows.append(cells)
+                    rowargs = row[1] if len(row)>1 else []
+                    rowstyle = dict(rowargs[1]) if len(rowargs)>1 else {}
+                    if rowargs:
+                        rowstyle["height"]=rowargs[0]
+                    rowstyles.append(rowstyle)
                 props = args[0] if args and isinstance(args[0],dict) else {}
-                ps.append({"rows":rows,"border":props.get("borderSize")})
+                # Table-level columnWidths has no effect. The physical cells control the grid.
+                style=dict(props) if args else None
+                if style is not None:
+                    style.pop("columnWidths",None)
+                    if isinstance(args[0],str):
+                        style["name"]=args[0]
+                ps.append({"rows":rows,"border":props.get("borderSize"),"tableStyle":style,"rowStyles":rowstyles})
             elif kind in ("Chart", "Formula"):
                 ps.append({kind.lower(): args})
             elif kind == "Import":
