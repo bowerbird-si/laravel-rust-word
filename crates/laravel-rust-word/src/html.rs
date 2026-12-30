@@ -68,8 +68,8 @@ fn visit(
                     block = true;
                     *current = Some(section.paragraphs.len());
                     let p = section.paragraph();
-                    if tag.starts_with('h') {
-                        p.style = Some(format!("Heading{}", &tag[1..]))
+                    if let Some(depth) = tag.strip_prefix('h') {
+                        p.style = Some(format!("Heading{depth}"))
                     }
                 }
                 "div" | "section" => {
