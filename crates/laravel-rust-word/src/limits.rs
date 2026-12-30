@@ -137,6 +137,9 @@ impl Budget {
 
 // Bound opening tags before allocating a DOM. The parser still validates syntax.
 pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Result<()> {
+    if html {
+        return crate::html::bounded(s, limits).map(|_| ());
+    }
     let mut rest = s;
     let mut depth = 0usize;
     let mut nodes = 0;
@@ -150,7 +153,7 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
             Some("-->")
         } else if rest.starts_with("![CDATA[") {
             Some("]]>")
-        } else if rest.starts_with('?') && !html {
+        } else if rest.starts_with('?') {
             Some("?>")
         } else {
             None
@@ -163,11 +166,7 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
             depth = depth.saturating_sub(1);
             continue;
         }
-        if !rest
-            .as_bytes()
-            .first()
-            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_' || *c >= 128)
-        {
+        if rest.starts_with('!') {
             continue;
         }
         let mut quote = 0;
@@ -179,6 +178,7 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
             if quote != 0 {
                 if c == quote {
                     quote = 0;
+                    space = true;
                 }
                 continue;
             }
@@ -210,18 +210,10 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
         };
         let tag = &rest[..i];
         rest = &rest[i + 1..];
-        let name = tag.split_ascii_whitespace().next().unwrap_or_default();
-        let void = html
-            && [
-                "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-                "source", "track", "wbr",
-            ]
-            .iter()
-            .any(|v| name.eq_ignore_ascii_case(v));
         if depth >= limits.depth {
             return Err(limit("depth", limits.depth));
         }
-        if !tag.ends_with('/') && !void {
+        if !tag.ends_with('/') {
             depth += 1;
         }
     }

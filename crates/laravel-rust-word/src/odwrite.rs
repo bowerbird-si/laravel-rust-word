@@ -285,15 +285,24 @@ impl<'a> Odf<'a> {
                 if l.level > 8 {
                     return Err(invalid("ODT list depth"));
                 }
-                let name = self.list_style(l)?;
-                for _ in 0..=l.level {
-                    self.body.push_str(&format!(
-                        r#"<text:list text:style-name="{name}"><text:list-item>"#
-                    ));
+                let same = |p: &Paragraph| l.level == 0 && p.list.as_ref() == Some(l);
+                if i > 0 && same(&ps[i - 1]) {
+                    self.body.push_str("<text:list-item>");
+                } else {
+                    let name = self.list_style(l)?;
+                    for _ in 0..=l.level {
+                        self.body.push_str(&format!(
+                            r#"<text:list text:style-name="{name}"><text:list-item>"#
+                        ));
+                    }
                 }
                 self.body.push_str("<text:p>");
                 self.runs(&p.runs, true, depth + 1)?;
                 self.body.push_str("</text:p>");
+                if ps.get(i + 1).is_some_and(same) {
+                    self.body.push_str("</text:list-item>");
+                    continue;
+                }
                 for _ in 0..=l.level {
                     self.body.push_str("</text:list-item></text:list>");
                 }

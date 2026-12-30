@@ -166,6 +166,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
             .map(|_| {
                 let l = &v["list"];
                 laravel_rust_word::ListItem {
+                    instance: 0,
                     name: s(&l["name"]).into(),
                     level: l["level"].as_u64().unwrap_or_default() as u8,
                     preset: l["preset"].as_u64().unwrap_or_default() as u8,
@@ -657,6 +658,7 @@ fn observe(v: &V) -> io::Result<V> {
     }
     for scheme in a(&v["numbering"]) {
         d.numbering.push(laravel_rust_word::Numbering {
+            instances: 0,
             name: s(&scheme["name"]).into(),
             kind: s(&scheme["type"]).into(),
             levels: a(&scheme["levels"])

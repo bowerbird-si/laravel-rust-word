@@ -6,7 +6,8 @@ use std::{fmt::Write, io};
 struct RichWriter<'a> {
     names: std::collections::HashMap<&'a str, usize>,
     numbers: &'a [crate::Numbering],
-    used: std::collections::BTreeSet<usize>,
+    instances: crate::numbering::Instances,
+    used: std::collections::BTreeMap<usize, (usize, u8)>,
     body: String,
     fonts: Vec<String>,
     colors: Vec<String>,
@@ -51,6 +52,7 @@ impl Document {
         let mut w = RichWriter {
             names: crate::numbering::index(&self.numbering),
             numbers: &self.numbering,
+            instances: Default::default(),
             used: Default::default(),
             fonts: vec!["Arial".into()],
             colors: vec![String::new()],
@@ -367,7 +369,16 @@ impl RichWriter<'_> {
                 .copied()
                 .ok_or_else(|| invalid("missing numbering style"))?
         };
-        self.used.insert(id);
+        let template = id;
+        let id = if item.name.is_empty() {
+            id
+        } else {
+            self.instances.resolve(item.instance, id)
+        };
+        self.used
+            .entry(id)
+            .and_modify(|v| v.1 = v.1.max(item.level))
+            .or_insert((template, item.level));
         self.body.push_str(&format!(r"{{\ls{id}\ilvl{} ", item.level));
         Ok(())
     }
@@ -377,7 +388,9 @@ impl RichWriter<'_> {
         }
         out.push_str(r"{\*\listtable");
         let mut overrides = String::from(r"{\*\listoverridetable");
-        for &id in &self.used {
+        // Writer continues a sequence when overrides share a listid.
+        // Reuse the template id and emit only the levels each instance uses.
+        for (&sequence, &(id, depth)) in &self.used {
             if out.len() > MAX {
                 return Err(invalid("RTF output limit"));
             }
@@ -389,7 +402,11 @@ impl RichWriter<'_> {
                 &self.numbers[id - 11].levels
             };
             out.push_str(&format!(r"{{\list\listtemplateid{id}\listhybrid"));
-            for i in 0..9 {
+            for i in 0..if sequence >= 5000 {
+                usize::from(depth) + 1
+            } else {
+                9
+            } {
                 let level = levels.get(i);
                 let code = match level.map(|v| v.format.as_str()) {
                     None | Some("bullet") => 23,
@@ -410,10 +427,15 @@ impl RichWriter<'_> {
                 }
                 out.push_str(&format!(r"\fi-360\li{}}}", 720 * (i + 1)));
             }
-            out.push_str(&format!(r"\listid{id}}}"));
-            overrides.push_str(&format!(
-                r"{{\listoverride\listid{id}\listoverridecount0\ls{id}}}"
-            ));
+            out.push_str(&format!(r"\listid{sequence}}}"));
+            if sequence == id {
+                overrides.push_str(&format!(
+                    r"{{\listoverride\listid{id}\listoverridecount0\ls{id}}}"
+                ));
+            } else {
+                let start = levels.first().and_then(|v| v.start).unwrap_or(1);
+                overrides.push_str(&format!(r"{{\listoverride\listid{sequence}\listoverridecount1{{\lfolevel\listoverridestartat\levelstartat{start}}}\ls{sequence}}}"));
+            }
         }
         out.push('}');
         out.push_str(&overrides);

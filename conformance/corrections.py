@@ -445,6 +445,23 @@ def html_input(case,want):
         return []
     rules=set()
     body=want["word/document.xml"][1]
+    if case.get("ability")=="html-list" and len(imports)==1 and "word/numbering.xml" in want:
+        numbering=want["word/numbering.xml"][1]
+        # One top-level sequence. Keep the original format, depth and start.
+        if len(numbering)==4 and numbering[3]==["w:num",{"w:numId":"1"},["w:abstractNumId",{"w:val":"1"}]]:
+            start=next(c[1]["w:val"] for level in numbering[2][2:]
+                       if level[0]=="w:lvl" and level[1]["w:ilvl"]=="0"
+                       for c in level[2:] if c[0]=="w:start")
+            numbering[3][1]["w:numId"]="5000"
+            numbering[3].append(["w:lvlOverride",{"w:ilvl":"0"},["w:startOverride",{"w:val":start}]])
+            for para in body[2:]:
+                if para[0]=="w:p":
+                    for prop in para[2][2:]:
+                        if prop[0]=="w:numPr":
+                            for item in prop[2:]:
+                                if item==["w:numId",{"w:val":"1"}]:
+                                    item[1]["w:val"]="5000"
+            rules.add("html-list-restart")
     if imports==['<p style="page-break-after:always">Ink</p>'] and body[2]==["w:p",[],["w:r",[],["w:br",{"w:type":"page"}]]]:
         body.insert(2,["w:p",[],["w:pPr",[]],["w:r",[],["w:rPr",[]],["w:t",[],"Ink"]]])
         rules.add("html-break-after")
@@ -612,13 +629,21 @@ def od_writer(case,expected):
     count=0
     def adjust(nodes,parent,index):
         nonlocal count
+        previous=None
         for n in nodes:
             kind,args,children=(n+[[],[]])[:3]
+            last,previous=previous,None
             if kind in ("Header","Footer","Bookmark"):
                 continue
             if kind=="ListItem":
-                parent.insert(index,additional(n))
+                item=additional(n)
                 rules.add("odt-real-list")
+                if args[1]==0:
+                    previous=item[1]
+                    if previous==last:
+                        parent[index-1].extend(item[2:])
+                        continue
+                parent.insert(index,item)
             if kind=="TextBox":
                 count+=1
                 parent.insert(index,["text:section",{"text:name":"Frame"+str(count)},*[additional(c) for c in children]])

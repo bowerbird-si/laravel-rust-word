@@ -5,8 +5,10 @@ use crate::{
 use std::io;
 
 /// A named list or a built-in list preset, at a zero-based depth.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListItem {
+    /// Nonzero for lists that restart independently of their shared definition.
+    pub instance: usize,
     /// Registered sequence name.
     pub name: String,
     /// Legacy list type, zero for default bullets.
@@ -17,6 +19,8 @@ pub struct ListItem {
 /// A numbered or bulleted sequence with up to nine levels.
 #[derive(Clone, Debug, Default)]
 pub struct Numbering {
+    /// Number of independent HTML sequences assigned this style.
+    pub instances: usize,
     /// Document-local identifier.
     pub name: String,
     /// Word multilevel type.
@@ -72,6 +76,7 @@ pub(crate) fn preset(kind: u8) -> Numbering {
         });
     }
     Numbering {
+        instances: 0,
         name: String::new(),
         kind: if kind >= 8 {
             "multilevel"
@@ -84,6 +89,7 @@ pub(crate) fn preset(kind: u8) -> Numbering {
 }
 #[derive(Default)]
 pub(crate) struct Lists {
+    instances: Instances,
     names: Option<std::collections::HashMap<String, usize>>,
     pub defs: Vec<Numbering>,
     ids: [usize; 10],
@@ -102,12 +108,13 @@ impl Lists {
                     .map(|(i, d)| (d.name.clone(), i))
                     .collect()
             });
-            return index
+            let id = index
                 .get(&item.name)
                 .copied()
                 .filter(|i| depth < self.defs[*i].levels.len())
                 .map(|i| i + 1)
-                .ok_or_else(|| invalid("undefined numbering level"));
+                .ok_or_else(|| invalid("undefined numbering level"))?;
+            return Ok(self.instances.resolve(item.instance, id));
         }
         if !matches!(item.preset, 0 | 1 | 3 | 5 | 7 | 8 | 9) {
             return Err(invalid("invalid numbering preset"));
@@ -165,9 +172,19 @@ impl Lists {
             x.push_str("</w:abstractNum>");
         }
         for i in 1..=self.defs.len() {
+            if self.defs[i - 1].instances > 0 && !self.instances.ids.contains_key(&(0, i)) {
+                continue;
+            }
             x.push_str(&format!(
                 r#"<w:num w:numId="{i}"><w:abstractNumId w:val="{i}"/></w:num>"#
             ));
+        }
+        for (i, &id) in self.instances.defs.iter().enumerate() {
+            let start = self.defs[id - 1].levels[0].start.unwrap_or(1);
+            x.push_str(&format!(r#"<w:num w:numId="{}"><w:abstractNumId w:val="{id}"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start}"/></w:lvlOverride></w:num>"#,i+5000));
+            if x.len() > MAX {
+                return Err(invalid("numbering limit"));
+            }
         }
         x.push_str("</w:numbering>");
         Ok(x.into_bytes())
@@ -189,5 +206,24 @@ impl crate::Document {
             return Err(crate::limits::limit("numbering", 4096));
         }
         Ok(())
+    }
+}
+
+/// Assign stable output ids above the 4096 named styles and built-in presets.
+#[derive(Default)]
+pub(crate) struct Instances {
+    ids: std::collections::HashMap<(usize, usize), usize>,
+    pub defs: Vec<usize>,
+}
+impl Instances {
+    pub fn resolve(&mut self, instance: usize, id: usize) -> usize {
+        if instance == 0 {
+            self.ids.insert((0, id), id);
+            return id;
+        }
+        *self.ids.entry((instance, id)).or_insert_with(|| {
+            self.defs.push(id);
+            4999 + self.defs.len()
+        })
     }
 }

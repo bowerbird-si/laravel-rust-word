@@ -107,7 +107,7 @@ fn blocks<'a>(
             continue;
         }
         let item = p.list.as_ref();
-        let key = item.map(|v| (v.preset, v.name.as_str()));
+        let key = item.map(|v| (v.preset, v.name.as_str(), v.instance));
         let target = item.map_or(0, |v| usize::from(v.level) + 1);
         if target > 9 {
             return Err(invalid("invalid list depth"));

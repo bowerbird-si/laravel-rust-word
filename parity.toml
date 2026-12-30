@@ -424,6 +424,13 @@ tests = ["crates/laravel-rust-word/tests/import.rs::import_fragment"]
 core = false
 
 [[ability]]
+id = "html-list-restart"
+upstream = "HTML list counters"
+status = "diverged"
+reason = "Each imported list starts its own sequence. DOCX carries the start as an explicit override of the shared definition."
+core = false
+
+[[ability]]
 id = "html-table"
 upstream = "HTML tables, row and cell formatting"
 status = "covered"

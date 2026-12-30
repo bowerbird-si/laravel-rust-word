@@ -165,21 +165,30 @@ impl HtmlImport<'_> {
     }
     /// Apply input, traversal and image budgets to an HTML fragment.
     pub fn read_with_limits(&self, source: &str, limits: crate::PackageLimits) -> io::Result<Document> {
+        self.fragment(source, limits, Vec::new())
+    }
+    fn fragment(
+        &self,
+        source: &str,
+        limits: crate::PackageLimits,
+        numbers: Vec<crate::Numbering>,
+    ) -> io::Result<Document> {
         let limits = limits.effective();
         if source.len() > limits.input_bytes {
             return Err(crate::limits::limit("input bytes", limits.input_bytes));
         }
-        if source.matches('<').count() > 500000 {
-            return Err(crate::limits::limit("nodes", limits.nodes));
-        }
-        crate::limits::preflight(source, limits, true)?;
-        let dom = Html::parse_document(source);
+        let dom = bounded(source, limits)?;
         let root = dom.root_element();
         let mut state = Import {
             options: self,
             rules: HashMap::new(),
-            numbers: Vec::new(),
-            lists: HashMap::new(),
+            lists: numbers
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| n.instances > 0)
+                .filter_map(|(i, n)| n.levels.first().map(|l| ((l.format.clone(), l.start), i + 1)))
+                .collect(),
+            numbers,
             checks: 0,
             budget: crate::limits::Budget::new(limits),
             limits,
@@ -205,12 +214,12 @@ impl HtmlImport<'_> {
     }
     /// Append a fragment to an existing section by index.
     pub fn append(&self, d: &mut Document, index: usize, source: &str) -> io::Result<()> {
-        let doc = self.read(source)?;
+        let doc = self.fragment(source, Default::default(), d.numbering.clone())?;
         let s = d
             .sections
             .get_mut(index)
             .ok_or_else(|| invalid("missing import target"))?;
-        d.numbering.extend(doc.numbering);
+        d.numbering = doc.numbering;
         for section in doc.sections {
             s.paragraphs.extend(section.paragraphs);
         }
@@ -286,7 +295,7 @@ impl Import<'_, '_> {
         at: &mut Option<usize>,
         mut f: Font,
         depth: usize,
-        mut list: Option<(usize, u8)>,
+        mut list: Option<(usize, u8, usize)>,
     ) -> io::Result<()> {
         if depth > self.limits.depth {
             return Err(crate::limits::limit("depth", self.limits.depth));
@@ -370,10 +379,11 @@ impl Import<'_, '_> {
                         p.style = Some(format!("Heading{num}"));
                     }
                     if tag == "li"
-                        && let Some((id, level)) = list
+                        && let Some((id, level, instance)) = list
                     {
                         p.list = Some(Box::new(ListItem {
-                            name: format!("HTML{id}"),
+                            name: self.numbers[id - 1].name.clone(),
+                            instance,
                             level,
                             ..Default::default()
                         }));
@@ -386,11 +396,11 @@ impl Import<'_, '_> {
                 "ol" | "ul" => {
                     block = true;
                     *at = None;
-                    if let Some((id, level)) = list {
+                    if let Some((id, level, instance)) = list {
                         if level >= 8 {
                             return Err(invalid("list depth"));
                         }
-                        list = Some((id, level + 1));
+                        list = Some((id, level + 1, instance));
                     } else {
                         let id = self.numbers.len() + 1;
                         let mut a = crate::numbering::preset(if tag == "ol" { 9 } else { 3 });
@@ -407,17 +417,23 @@ impl Import<'_, '_> {
                                 el.attr("start").and_then(|v| v.parse().ok()).filter(|v| *v > 0);
                         }
                         let key = (a.levels[0].format.clone(), a.levels[0].start);
-                        if let Some(&known) = self.lists.get(&key) {
-                            list = Some((known, 0));
+                        let id = if let Some(&known) = self.lists.get(&key) {
+                            known
                         } else {
                             if id > 4096 {
                                 return Err(crate::limits::limit("numbering", 4096));
                             }
                             self.lists.insert(key, id);
                             a.name = format!("HTML{id}");
+                            while self.numbers.iter().any(|d| d.name == a.name) {
+                                a.name.push('_');
+                            }
                             self.numbers.push(a);
-                            list = Some((id, 0));
-                        }
+                            id
+                        };
+                        let count = &mut self.numbers[id - 1].instances;
+                        *count = count.saturating_add(1);
+                        list = Some((id, 0, *count));
                     }
                 }
                 "table" => {
@@ -614,4 +630,134 @@ impl Import<'_, '_> {
         s.paragraph().table = Some(Box::new(t));
         Ok(())
     }
+}
+
+// Use the same tokenizer and tree builder as Html::parse_document. Inspect new
+// nodes in bounded batches, including implied elements and reparented nodes.
+pub(crate) fn bounded(source: &str, limits: crate::PackageLimits) -> io::Result<Html> {
+    use html5ever::{
+        TokenizerResult,
+        tokenizer::{BufferQueue, Token, TokenSink, TokenSinkResult, Tokenizer},
+        tree_builder::TreeBuilder,
+    };
+    use std::cell::Cell;
+    struct Sink<'a> {
+        queue: &'a BufferQueue,
+        remaining: Cell<Option<usize>>,
+        builder: TreeBuilder<ego_tree::NodeId, scraper::HtmlTreeSink>,
+
+        attrs: Cell<usize>,
+    }
+    impl TokenSink for Sink<'_> {
+        type Handle = ego_tree::NodeId;
+        fn process_token(&self, t: Token, line: u64) -> TokenSinkResult<Self::Handle> {
+            if !matches!(t, Token::ParseError(_)) {
+                self.remaining
+                    .set(Some(self.queue.peek_front_chunk_mut().map_or(0, |s| s.len())));
+            }
+            if let Token::TagToken(tag) = &t {
+                self.attrs.set(self.attrs.get().max(tag.attrs.len()));
+            }
+            self.builder.process_token(t, line)
+        }
+        fn end(&self) {
+            self.builder.end()
+        }
+        fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
+            self.builder
+                .adjusted_current_node_present_but_not_in_html_namespace()
+        }
+    }
+    let queue = BufferQueue::default();
+    let sink = Sink {
+        queue: &queue,
+        remaining: Cell::new(None),
+        builder: TreeBuilder::new(
+            scraper::HtmlTreeSink::new(Html::new_document()),
+            Default::default(),
+        ),
+
+        attrs: Cell::new(0),
+    };
+    let tokenizer = Tokenizer::new(sink, Default::default());
+
+    let mut checked = 0;
+    let mut rest = source;
+    let mut pending = 0;
+    let mut next_check = 4096;
+    // html5ever checks duplicate attribute names before emitting a tag.
+    // For an unfinished token, close each possible quote state in an
+    // independent tokenizer. Double the interval for long values or comments.
+    struct Probe(Cell<usize>);
+    impl TokenSink for Probe {
+        type Handle = ();
+        fn process_token(&self, t: Token, _: u64) -> TokenSinkResult<()> {
+            if let Token::TagToken(tag) = t {
+                self.0.set(self.0.get().max(tag.attrs.len()));
+            }
+            TokenSinkResult::Continue
+        }
+    }
+
+    loop {
+        let stop = rest.is_empty();
+        if stop {
+            tokenizer.end()
+        } else {
+            let mut n = rest.len().min(1024);
+            while !rest.is_char_boundary(n) {
+                n -= 1
+            }
+            let chunk = &rest[..n];
+            rest = &rest[n..];
+            queue.push_back(chunk.into());
+            while let TokenizerResult::Script(_) = tokenizer.feed(&queue) {}
+            let end = source.len() - rest.len();
+            if let Some(tail) = tokenizer.sink.remaining.take() {
+                pending = source.floor_char_boundary(end.saturating_sub(tail));
+                next_check = 4096;
+            }
+            if end - pending >= next_check {
+                let probe = Tokenizer::new(Probe(Cell::new(0)), Default::default());
+                let buffer = BufferQueue::default();
+                buffer.push_back(source[pending..end].into());
+                buffer.push_back(">\"'>'\">".into());
+                let _ = probe.feed(&buffer);
+                if probe.sink.0.get() > limits.attributes {
+                    return Err(crate::limits::limit("attributes", limits.attributes));
+                }
+                next_check *= 2;
+            }
+        }
+        if tokenizer.sink.attrs.get() > limits.attributes {
+            return Err(crate::limits::limit("attributes", limits.attributes));
+        }
+        let dom = tokenizer.sink.builder.sink.0.borrow();
+        let size = dom.tree.nodes().len();
+        if size > limits.nodes {
+            return Err(crate::limits::limit("nodes", limits.nodes));
+        }
+        for node in dom.tree.nodes().rev().take(size - checked) {
+            if node.value().is_element() && node.ancestors().nth(limits.depth).is_some() {
+                return Err(crate::limits::limit("depth", limits.depth));
+            }
+        }
+        checked = size;
+        if stop {
+            break;
+        }
+    }
+    let dom = tokenizer.sink.builder.sink.0.into_inner();
+    // Adoption and merged root attributes can change existing elements.
+    for node in dom.tree.nodes() {
+        if let Some(el) = ElementRef::wrap(node) {
+            if el.value().attrs().count() > limits.attributes {
+                return Err(crate::limits::limit("attributes", limits.attributes));
+            }
+            if node.ancestors().nth(limits.depth).is_some() {
+                return Err(crate::limits::limit("depth", limits.depth));
+            }
+        }
+    }
+    Ok(dom)
 }

@@ -2196,6 +2196,7 @@ dependencies = [
  "ego-tree",
  "encoding_rs",
  "getrandom 0.4.4",
+ "html5ever",
  "image",
  "laravel-rust",
  "roxmltree",

@@ -319,7 +319,9 @@ fn opening_tags() -> std::io::Result<()> {
 fn repeated_parts() -> std::io::Result<()> {
     let d = Document::from_html(&"<ol><li>ink</li></ol>".repeat(100))?;
     assert_eq!(d.numbering.len(), 1);
-    assert!(d.rtf()?.len() < 10_000);
+    let rtf = d.rtf()?;
+    assert!(rtf.len() < 40_000);
+    assert_eq!(rtf.matches(r"\listoverridecount1").count(), 100);
     let b = include_bytes!("../tests/data/inline/field.docx");
     let mut parts = unpack(b, Default::default())?;
     let key = "word/document.xml";
