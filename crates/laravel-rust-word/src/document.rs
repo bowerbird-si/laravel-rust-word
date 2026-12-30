@@ -127,6 +127,12 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Position of an imported block within the text runs.
+    #[doc(hidden)]
+    pub item_at: usize,
+    /// Earlier blocks in this paragraph, consumed during import.
+    #[doc(hidden)]
+    pub pending: Vec<(usize, Paragraph)>,
     /// Text imported directly without a run or paragraph wrapper.
     pub plain_text: bool,
     /// A drawing was encountered with image loading disabled.
@@ -151,6 +157,9 @@ pub struct Paragraph {
     pub bookmark: String,
     /// Braced field instructions from trusted application text.
     pub preserve: String,
+    /// Imported live field instructions and their cached run ranges.
+    #[doc(hidden)]
+    pub imported_fields: Vec<(usize, usize, String)>,
     /// A framed story.
     pub text_box: Option<Box<crate::TextBox>>,
     /// Numbered or bulleted list membership.

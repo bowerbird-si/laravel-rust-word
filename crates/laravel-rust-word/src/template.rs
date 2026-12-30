@@ -786,7 +786,7 @@ fn finite_value(value: &str, marker: &str) -> io::Result<String> {
 }
 
 impl Template {
-    /// Substitute names in order. Missing values become empty strings.
+    /// Substitute names in one pass. Missing values become empty strings.
     pub fn set_parallel(&mut self, names: &[&str], values: &[&str]) -> io::Result<()> {
         if names.len() > 1_000_000 {
             return Err(invalid("replacement count"));

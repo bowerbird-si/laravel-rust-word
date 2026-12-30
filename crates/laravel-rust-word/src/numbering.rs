@@ -182,3 +182,12 @@ pub(crate) fn index(numbers: &[Numbering]) -> std::collections::HashMap<&str, us
         .map(|(i, n)| (n.name.as_str(), i))
         .collect()
 }
+
+impl crate::Document {
+    pub(crate) fn check_numbering(&self) -> io::Result<()> {
+        if self.numbering.len() > 4096 {
+            return Err(crate::limits::limit("numbering", 4096));
+        }
+        Ok(())
+    }
+}

@@ -272,6 +272,13 @@ impl<'a> Input<'a> {
                 .children()
                 .filter(|n| n.has_tag_name((WORDNS, kind)) && matches!(value(*n, "type"), "" | "normal"))
             {
+                self.budget.charge(
+                    1,
+                    value(n, "id").len()
+                        + value(n, "author").len()
+                        + value(n, "date").len()
+                        + value(n, "initials").len(),
+                )?;
                 let mut runs = Vec::new();
                 for p in n.children().filter(|v| v.has_tag_name((WORDNS, "p"))) {
                     runs.extend(self.paragraph(p, &links, false)?.runs);
@@ -308,28 +315,14 @@ impl<'a> Input<'a> {
         self.budget.charge(1, 0)?;
         match n.tag_name().name() {
             "p" => {
-                let mut p = self.paragraph(n, refs, true)?;
-                if !p.runs.is_empty() {
-                    if std::mem::take(&mut p.page_break) {
-                        out.push(Paragraph {
-                            page_break: true,
-                            ..Default::default()
-                        });
-                    }
-                    if p.text_box.is_some() {
-                        out.push(Paragraph {
-                            text_box: p.text_box.take(),
-                            ..Default::default()
-                        });
-                    }
-                }
+                let p = self.paragraph(n, refs, true)?;
                 if !p.runs.is_empty()
                     || p.text_box.is_some()
                     || p.picture.is_some()
                     || child(n, "bookmarkStart").is_none()
                         && child(n, "pPr").and_then(|pr| child(pr, "sectPr")).is_none()
                 {
-                    out.push(p);
+                    p.append_to(out, &mut self.budget)?;
                 }
             }
             "tbl" => {
@@ -373,9 +366,24 @@ impl<'a> Input<'a> {
         }
         let mut starts = HashMap::new();
         let mut field = String::new();
+        let mut field_start = 0;
+        let mut simple_end = 0;
         let mut items = Vec::new();
         collect(n, &["r", "p", "ruby", "txbxContent", "pPr"], &mut items);
         for item in items {
+            if simple_end != 0 && item.range().start >= simple_end {
+                p.finish_field(&mut field, field_start);
+                simple_end = 0;
+            }
+            if item.has_tag_name((WORDNS, "fldSimple")) {
+                field_start = p.runs.len();
+                simple_end = item.range().end;
+                let code = value(item, "instr");
+                self.charge(code.len())?;
+                field.push_str(code);
+                continue;
+            }
+
             if allow_notes && item.has_tag_name((WORDNS, "commentRangeStart")) {
                 starts.insert(value(item, "id"), p.runs.len());
                 continue;
@@ -398,10 +406,16 @@ impl<'a> Input<'a> {
                         .map(|c| content(c, MATH))
                         .unwrap_or_default()
                 };
+                if p.formula.is_empty() || p.item_at != p.runs.len() {
+                    p.mark_item();
+                }
                 p.formula.push(Atom::Fraction(text("num"), text("den")));
                 continue;
             }
             if item.has_tag_name((MATH, "t")) && !item.ancestors().any(|a| a.has_tag_name((MATH, "f"))) {
+                if p.formula.is_empty() || p.item_at != p.runs.len() {
+                    p.mark_item();
+                }
                 p.formula
                     .push(Atom::Identifier(item.text().unwrap_or_default().into()));
                 continue;
@@ -410,15 +424,7 @@ impl<'a> Input<'a> {
                 continue;
             }
             let f = read_font(item);
-            let names = [
-                f.style.as_deref().unwrap_or_default(),
-                f.name.as_deref().unwrap_or_default(),
-                &f.lang,
-                f.vertical.as_deref().unwrap_or_default(),
-                f.highlight.as_deref().unwrap_or_default(),
-                f.underline.as_deref().unwrap_or_default(),
-                f.colour.as_deref().unwrap_or_default(),
-            ];
+            let names = font_strings(&f);
             if names.iter().any(|s| s.chars().count() > 255) {
                 return Err(crate::limits::limit("format name", 255));
             }
@@ -439,18 +445,29 @@ impl<'a> Input<'a> {
                     "noBreakHyphen" => "\u{2011}",
                     "br" | "cr" => {
                         if value(c, "type") == "page" {
+                            p.mark_item();
                             p.page_break = true;
                         } else {
                             p.line_break();
                         }
                         continue;
                     }
+                    "fldChar" => {
+                        if value(c, "fldCharType") == "end" {
+                            p.finish_field(&mut field, field_start);
+                        }
+                        continue;
+                    }
                     "instrText" => {
+                        if field.is_empty() {
+                            field_start = p.runs.len();
+                        }
                         field.push_str(c.text().unwrap_or_default());
                         continue;
                     }
                     "ruby" => {
                         let text = |tag: &str| child(c, tag).map(|v| content(v, WORDNS)).unwrap_or_default();
+                        p.mark_item();
                         p.ruby = Some(Box::new(Ruby {
                             base: text("rubyBase"),
                             annotation: text("rt"),
@@ -473,7 +490,12 @@ impl<'a> Input<'a> {
                                 runs.len(),
                                 runs.iter()
                                     .map(|r| {
-                                        r.text.len() + r.link.as_ref().map_or(0, |l| l.target.len()) + 512
+                                        r.text.len()
+                                            + r.link.as_ref().map_or(0, |l| l.target.len())
+                                            + font_strings(&r.font).iter().map(|s| s.len()).sum::<usize>()
+                                            + r.revision.as_ref().map_or(0, |v| {
+                                                v.author.len() + v.date.as_ref().map_or(0, String::len)
+                                            })
                                     })
                                     .sum(),
                             )?;
@@ -490,6 +512,9 @@ impl<'a> Input<'a> {
                         collect(c, &["txbxContent"], &mut inner);
                         let mut found = false;
                         for b in inner.iter().filter(|v| v.has_tag_name((WORDNS, "txbxContent"))) {
+                            if !found {
+                                p.mark_item();
+                            }
                             found = true;
                             let bx = p.text_box.get_or_insert_with(|| {
                                 Box::new(TextBox {
@@ -538,6 +563,8 @@ impl<'a> Input<'a> {
                                 })
                                 .unwrap_or_default()
                                 .into();
+                            self.charge(pic.alt.len())?;
+                            p.mark_item();
                             p.picture = Some(Box::new(pic));
                         }
                         continue;
@@ -578,7 +605,7 @@ impl<'a> Input<'a> {
             }
         }
         if !field.is_empty() {
-            p.preserve = format!("{{{}}}", field.trim());
+            p.finish_field(&mut field, field_start);
         }
         Ok(p)
     }
@@ -697,4 +724,145 @@ impl ReadOptions {
         }
         Ok(d)
     }
+}
+
+impl Paragraph {
+    fn has_item(&self) -> bool {
+        self.page_break
+            || self.picture.is_some()
+            || self.ruby.is_some()
+            || self.field.is_some()
+            || self.text_box.is_some()
+            || !self.formula.is_empty()
+    }
+    fn take_item(&mut self) -> Self {
+        Self {
+            page_break: std::mem::take(&mut self.page_break),
+            picture: self.picture.take(),
+            ruby: self.ruby.take(),
+            field: self.field.take(),
+            text_box: self.text_box.take(),
+            formula: std::mem::take(&mut self.formula),
+            ..Default::default()
+        }
+    }
+    pub(crate) fn mark_item(&mut self) {
+        if self.has_item() {
+            let item = self.take_item();
+            self.pending.push((self.item_at, item));
+        }
+        self.item_at = self.runs.len();
+    }
+    // Writers represent these items as blocks. Move runs once, in source order.
+    pub(crate) fn append_to(
+        mut self,
+        out: &mut Vec<Self>,
+        budget: &mut crate::limits::Budget,
+    ) -> io::Result<()> {
+        if self.pending.is_empty() && (!self.has_item() || self.runs.is_empty()) {
+            self.item_at = 0;
+            out.push(self);
+            return Ok(());
+        }
+        self.mark_item();
+        // The source paragraph already accounts for one output block.
+        budget.charge(self.pending.len() - 1, 0)?;
+        let mut fields = std::mem::take(&mut self.imported_fields).into_iter().peekable();
+        self.preserve.clear();
+        let mut set_fields = |p: &mut Self, offset: usize| {
+            while fields
+                .peek()
+                .is_some_and(|(_, end, _)| *end <= offset + p.runs.len())
+            {
+                if let Some((start, end, code)) = fields.next()
+                    && start >= offset
+                {
+                    if p.preserve.is_empty() {
+                        p.preserve = format!("{{{code}}}");
+                    }
+                    p.imported_fields.push((start - offset, end - offset, code));
+                }
+            }
+        };
+        let mut runs = std::mem::take(&mut self.runs).into_iter();
+        let mut start = 0;
+        for (at, item) in std::mem::take(&mut self.pending) {
+            if at > start {
+                budget.charge(1, 0)?;
+                self.runs = runs.by_ref().take(at - start).collect();
+                set_fields(&mut self, start);
+                out.push(std::mem::take(&mut self));
+            }
+            out.push(item);
+            start = at;
+        }
+        if runs.len() > 0 {
+            budget.charge(1, 0)?;
+            self.runs = runs.collect();
+            set_fields(&mut self, start);
+            out.push(self);
+        }
+        Ok(())
+    }
+    pub(crate) fn split_items(ps: &mut Vec<Self>, budget: &mut crate::limits::Budget) -> io::Result<()> {
+        if ps
+            .iter()
+            .any(|p| !p.pending.is_empty() || p.has_item() && !p.runs.is_empty())
+        {
+            for p in std::mem::take(ps) {
+                p.append_to(ps, budget)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn live_field(code: &str) -> bool {
+    if code.contains(['{', '}']) {
+        return false;
+    }
+    let mut words = code.split_whitespace();
+    match words.next().unwrap_or_default().to_ascii_uppercase().as_str() {
+        "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "DATE" | "TIME" | "REF" | "PAGEREF" | "SEQ" | "TOC"
+        | "STYLEREF" => true,
+        "HYPERLINK" => {
+            let Some(raw) = words.next() else { return false };
+            let target = raw
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(raw);
+            Link {
+                target: target.into(),
+                internal: false,
+            }
+            .destination()
+            .is_ok()
+        }
+        _ => false,
+    }
+}
+impl Paragraph {
+    fn finish_field(&mut self, code: &mut String, start: usize) {
+        let trimmed = code.trim();
+        if live_field(trimmed) {
+            if self.preserve.is_empty() {
+                self.preserve = format!("{{{trimmed}}}");
+            }
+            self.imported_fields
+                .push((start, self.runs.len(), trimmed.into()));
+        }
+        code.clear();
+    }
+}
+
+fn font_strings(f: &Font) -> [&str; 7] {
+    [
+        f.style.as_deref().unwrap_or_default(),
+        f.name.as_deref().unwrap_or_default(),
+        &f.lang,
+        f.vertical.as_deref().unwrap_or_default(),
+        f.highlight.as_deref().unwrap_or_default(),
+        f.underline.as_deref().unwrap_or_default(),
+        f.colour.as_deref().unwrap_or_default(),
+    ]
 }

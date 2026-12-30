@@ -342,7 +342,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
         if let Some(target) = f["target"].as_str() {
             p.link(target, s(&item[0]), f["internal"] == true);
             if let Some(run) = p.runs.last_mut() {
-                run.font = Box::new(Font {
+                *run.font = Font {
                     style: f["style"].as_str().map(String::from),
                     bold: f["bold"].as_bool(),
                     italic: f["italic"].as_bool(),
@@ -350,7 +350,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                     colour: f["color"].as_str().map(String::from),
                     underline: f["underline"].as_str().map(String::from),
                     ..Font::default()
-                });
+                };
             }
             continue;
         }

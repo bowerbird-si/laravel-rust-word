@@ -11,6 +11,7 @@ use std::{
 impl Document {
     /// Save OpenDocument text as in ODText, e.g. `doc.odt()?`.
     pub fn odt(&self) -> io::Result<Vec<u8>> {
+        self.check_numbering()?;
         let w = crate::odwrite::Odf::render(self)?;
         let (styles, body, mut manifest, objects) = (w.styles, w.body, w.manifest, w.objects);
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -220,6 +221,9 @@ impl OdReader<'_> {
                     })
                     .map(Box::new);
                 self.inline(n, p, &Font::default(), None)?;
+                if let Some(p) = s.paragraphs.pop() {
+                    p.append_to(&mut s.paragraphs, &mut self.budget)?;
+                }
             }
             _ => {}
         }
@@ -247,6 +251,9 @@ impl OdReader<'_> {
         let link;
         let mut target = l;
         if n.tag_name().namespace() == Some(TEXTNS) {
+            if matches!(n.tag_name().name(), "page-number" | "page-count" | "date") {
+                p.mark_item();
+            }
             match n.tag_name().name() {
                 "s" => {
                     let count = n
@@ -261,6 +268,7 @@ impl OdReader<'_> {
                 }
                 "tab" => return self.push(p, f, l, "\t"),
                 "line-break" => {
+                    self.budget.charge(1, 0)?;
                     p.line_break();
                     return Ok(());
                 }
@@ -290,6 +298,7 @@ impl OdReader<'_> {
                     if let Some(b) = n.children().find(|v| v.has_tag_name((TEXTNS, "note-body"))) {
                         let mut tmp = Paragraph::default();
                         self.inline(b, &mut tmp, &Font::default(), None)?;
+                        self.budget.charge(1, 0)?;
                         p.push("", Font::default());
                         if let Some(r) = p.runs.last_mut() {
                             r.note = Some(Box::new(Note {
@@ -304,7 +313,7 @@ impl OdReader<'_> {
                 "page-number" => p.field = Some(Field::Page),
                 "page-count" => p.field = Some(Field::Pages),
                 "date" => p.field = Some(Field::Date),
-                "file-name" => p.field = Some(Field::Filename),
+
                 _ => {}
             }
         } else if n.tag_name().namespace() == Some(DRAW) {
@@ -313,12 +322,14 @@ impl OdReader<'_> {
             if n.has_tag_name((DRAW, "image"))
                 && let Some(b) = self.parts.get(key)
             {
+                p.mark_item();
                 p.picture = self.budget.picture(b, Default::default(), true)?.map(Box::new);
             }
             if n.has_tag_name((DRAW, "object"))
                 && let Some(b) = self.parts.get(&format!("{key}/content.xml"))
             {
                 self.budget.charge(1, b.len())?;
+                p.mark_item();
                 od_math(parse(b)?.root_element(), p);
             }
         }
@@ -333,6 +344,7 @@ impl OdReader<'_> {
             self.inline(c, p, font, target)?;
         }
         if let Some(alt) = description {
+            self.budget.charge(0, alt.len())?;
             if let Some(pic) = &mut p.picture {
                 pic.alt = alt.into();
             } else {

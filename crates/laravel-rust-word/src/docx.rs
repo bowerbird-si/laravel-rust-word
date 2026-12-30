@@ -164,7 +164,7 @@ pub(crate) fn paragraphs(
             }
             x.push_str("</w:pPr>");
         }
-        if !p.preserve.is_empty() && p.runs.is_empty() {
+        if !p.preserve.is_empty() && p.runs.is_empty() && p.imported_fields.is_empty() {
             crate::preserve::preserve(x, &p.preserve)?;
         }
         if let Some(o) = &p.object {
@@ -187,7 +187,22 @@ pub(crate) fn paragraphs(
             id += 1;
             chart.inline(x, id);
         }
-        story.runs(x, &p.runs)?;
+        let mut pos = 0;
+        for (start, end, code) in &p.imported_fields {
+            if *start < pos || *end < *start || *end > p.runs.len() {
+                continue;
+            }
+            story.runs(x, &p.runs[pos..*start])?;
+            x.push_str(
+                r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">"#,
+            );
+            literal(x, code)?;
+            x.push_str(r#"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#);
+            story.runs(x, &p.runs[*start..*end])?;
+            x.push_str(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
+            pos = *end;
+        }
+        story.runs(x, &p.runs[pos..])?;
         x.push_str("</w:p>")
     }
     Ok(())
@@ -215,6 +230,7 @@ pub(crate) fn pack(parts: &Parts) -> io::Result<Vec<u8>> {
 impl Document {
     /// Save a Word2007 package in memory, e.g. `let bytes = doc.docx()?;`.
     pub fn docx(&self) -> io::Result<Vec<u8>> {
+        self.check_numbering()?;
         let mut parts = Parts::new();
         parts.insert(
             "_rels/.rels".into(),

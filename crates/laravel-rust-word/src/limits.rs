@@ -26,13 +26,13 @@ pub struct PackageLimits {
     pub attributes: usize,
     /// Maximum relationships per package (ceiling 100_000).
     pub relationships: usize,
-    /// Maximum nodes (ceiling 500_000).
+    /// Maximum nodes (500,000 in XML and 150,000 in the document model).
     pub nodes: usize,
     /// Imported text and copied metadata (ceiling 32 MiB).
     pub text_bytes: usize,
     /// Maximum bytes per image (ceiling 16 << 20).
     pub image_bytes: usize,
-    /// Maximum pixels per image (ceiling 32_000_000).
+    /// Maximum pixels per document (ceiling 32_000_000).
     pub pixels: usize,
     /// Maximum serialized output bytes (ceiling 128 << 20).
     pub output_bytes: usize,
@@ -167,6 +167,7 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
         }
         let mut quote = 0;
         let mut space = false;
+        let mut after_equals = false;
         let mut attrs = 0;
         let mut stop = None;
         for (i, c) in rest.bytes().enumerate() {
@@ -182,6 +183,7 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
             }
             if matches!(c, b'\'' | b'"') {
                 quote = c;
+                after_equals = false;
                 space = false;
                 continue;
             }
@@ -189,12 +191,13 @@ pub(crate) fn preflight(s: &str, limits: PackageLimits, html: bool) -> io::Resul
                 space = true;
                 continue;
             }
-            if space && c != b'/' && c != b'=' {
+            if space && !after_equals && c != b'/' && c != b'=' {
                 attrs += 1;
                 if attrs > limits.attributes {
                     return Err(limit("attributes", limits.attributes));
                 }
             }
+            after_equals = c == b'=';
             space = false;
         }
         let Some(i) = stop else {

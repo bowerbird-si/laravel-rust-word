@@ -21,6 +21,7 @@ impl Document {
     }
     /// Write HTML with an explicit whitespace policy or running stories.
     pub fn html_with(&self, o: &HtmlOptions) -> io::Result<String> {
+        self.check_numbering()?;
         self.validate()?;
         let mut x = String::from(r#"<!doctype html><html><head><meta charset="utf-8"/><title>"#);
         literal(&mut x, &self.properties.title)?;

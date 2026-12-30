@@ -170,7 +170,7 @@ impl HtmlImport<'_> {
             return Err(crate::limits::limit("input bytes", limits.input_bytes));
         }
         if source.matches('<').count() > 500000 {
-            return Err(invalid("HTML input limit"));
+            return Err(crate::limits::limit("nodes", limits.nodes));
         }
         crate::limits::preflight(source, limits, true)?;
         let dom = Html::parse_document(source);
@@ -197,6 +197,9 @@ impl HtmlImport<'_> {
         }
         let mut d = Document::default();
         state.visit(*root, d.section(), &mut None, Font::default(), 0, None)?;
+        for s in &mut d.sections {
+            crate::Paragraph::split_items(&mut s.paragraphs, &mut state.budget)?;
+        }
         d.numbering = state.numbers;
         Ok(d)
     }
@@ -235,6 +238,7 @@ impl Import<'_, '_> {
             resolve(&src)?
         } else {
             if let Some(alt) = el.attr("alt") {
+                self.charge(alt.len())?;
                 p.push(alt, Font::default());
             }
             return Ok(());
@@ -269,7 +273,9 @@ impl Import<'_, '_> {
             .budget
             .picture(&data, frame, false)?
             .ok_or_else(|| invalid("missing image"))?;
+        self.charge(el.attr("alt").map_or(0, str::len))?;
         pic.alt = el.attr("alt").unwrap_or_default().into();
+        p.mark_item();
         p.picture = Some(Box::new(pic));
         Ok(())
     }
@@ -421,7 +427,9 @@ impl Import<'_, '_> {
                         .filter_map(ElementRef::wrap)
                         .filter(|c| c.value().name() == "caption")
                     {
-                        s.text(&crate::reader::clean_text(collect(*c)));
+                        let text = crate::reader::clean_text(collect(*c));
+                        self.budget.charge(2, text.len())?;
+                        s.text(&text);
                     }
                     return self.table(el, s, f, depth);
                 }
@@ -484,6 +492,8 @@ impl Import<'_, '_> {
                             _ => r.base.push_str(&collect(c)),
                         }
                     }
+                    self.charge(r.annotation.len() + r.base.len())?;
+                    ensure(s, at).mark_item();
                     ensure(s, at).ruby = Some(Box::new(r));
                     return Ok(());
                 }
@@ -496,7 +506,11 @@ impl Import<'_, '_> {
                     };
                     html_style(None, &mut f, &css);
                     let p = ensure(s, at);
-                    p.push(&crate::reader::clean_text(collect(n)), f);
+                    let text = crate::reader::clean_text(collect(n));
+                    self.charge(
+                        text.len() + href.len() + f.lang.len() + f.name.as_ref().map_or(0, String::len),
+                    )?;
+                    p.push(&text, f);
                     if l.destination().is_ok()
                         && let Some(r) = p.runs.last_mut()
                     {
@@ -584,6 +598,7 @@ impl Import<'_, '_> {
                 for v in c.children() {
                     self.visit(v, &mut tmp, &mut at, cell_font.clone(), depth + 1, None)?;
                 }
+                crate::Paragraph::split_items(&mut tmp.paragraphs, &mut self.budget)?;
                 cell.content = tmp.paragraphs;
                 cells.push(cell);
             }

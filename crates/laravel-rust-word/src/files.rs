@@ -70,6 +70,36 @@ impl Template {
             {
                 return Err(reject());
             }
+            if self.stories.contains(n) || key.starts_with("word/") && key.ends_with(".xml") {
+                let mut instruction = String::new();
+                for node in crate::template::parse(b)?
+                    .descendants()
+                    .filter(|n| n.tag_name().namespace() == Some(crate::parts::WORDNS))
+                {
+                    match node.tag_name().name() {
+                        "altChunk" => return Err(reject()),
+                        "fldSimple" => {
+                            if restricted_field(
+                                node.attribute((crate::parts::WORDNS, "instr"))
+                                    .unwrap_or_default(),
+                            ) {
+                                return Err(reject());
+                            }
+                        }
+                        "instrText" => instruction.push_str(node.text().unwrap_or_default()),
+                        "fldChar" | "p" => {
+                            if restricted_field(&instruction) {
+                                return Err(reject());
+                            }
+                            instruction.clear();
+                        }
+                        _ => {}
+                    }
+                }
+                if restricted_field(&instruction) {
+                    return Err(reject());
+                }
+            }
             if key != "[content_types].xml" && !key.ends_with(".rels") {
                 continue;
             }
@@ -97,4 +127,15 @@ impl Template {
         }
         Ok(())
     }
+}
+
+fn restricted_field(code: &str) -> bool {
+    matches!(
+        code.split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase()
+            .as_str(),
+        "DDE" | "DDEAUTO" | "INCLUDE" | "INCLUDETEXT" | "INCLUDEPICTURE"
+    )
 }

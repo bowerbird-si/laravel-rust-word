@@ -47,6 +47,7 @@ fn index(table: &mut Vec<String>, value: &str) -> io::Result<usize> {
 impl Document {
     /// Serialize RTF with signed UTF-16 code units, e.g. `doc.rtf()?`.
     pub fn rtf(&self) -> io::Result<String> {
+        self.check_numbering()?;
         let mut w = RichWriter {
             names: crate::numbering::index(&self.numbering),
             numbers: &self.numbering,
