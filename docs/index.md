@@ -1,6 +1,6 @@
 # laravel-rust-word
 
-Independent Rust implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): TODO: one sentence on what laravel-rust-word does.
+Independent Rust implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): document creation, templates and conversion.
 
 | If you want to… | Read |
 | --- | --- |

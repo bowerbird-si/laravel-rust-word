@@ -16,26 +16,489 @@ php = "8.4"
 
 [environment.packages]
 "phpoffice/phpword" = "1.4.0"
+"phpoffice/math" = "0.3.0"
 
 [regenerate]
-setup = "install-php-extensions @composer >/dev/null"
+setup = "install-php-extensions gd zip xsl @composer >/dev/null"
 command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 839
 source = "self"
 
 [parity]
 level = "partial"
 verified = 2026-12-30
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of phpoffice/phpword"
+id = "document"
+upstream = "Create, inspect, reorder and save sections"
 status = "planned"
 core = true
+
+[[ability]]
+id = "collections"
+upstream = "Index, replace, count and remove elements and document collections"
+status = "planned"
+core = false
+
+[[ability]]
+id = "media"
+upstream = "Register, reuse and enumerate part-local media"
+status = "planned"
+core = false
+
+[[ability]]
+id = "page"
+upstream = "Paper, orientation, dimensions, margins and borders"
+status = "planned"
+core = true
+
+[[ability]]
+id = "columns"
+upstream = "Section breaks, columns, vertical alignment, line and page numbering"
+status = "planned"
+core = false
+
+[[ability]]
+id = "headers"
+upstream = "Default, first and even headers and footers"
+status = "planned"
+core = true
+
+[[ability]]
+id = "text"
+upstream = "Paragraphs, spaces, tabs, multiple styled text runs"
+status = "planned"
+core = true
+
+[[ability]]
+id = "font"
+upstream = "Typeface, script, size, colour, emphasis and decoration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "typography"
+upstream = "Character scale, position, spacing, kerning, visibility and proofing"
+status = "planned"
+core = false
+
+[[ability]]
+id = "paragraph"
+upstream = "Alignment, indentation, spacing, tabs and pagination"
+status = "planned"
+core = true
+
+[[ability]]
+id = "language"
+upstream = "Language, bidirectional paragraphs and RTL runs"
+status = "planned"
+core = false
+
+[[ability]]
+id = "styles"
+upstream = "Named paragraph, character, hyperlink and default styles"
+status = "planned"
+core = true
+
+[[ability]]
+id = "defaults"
+upstream = "Config, default fonts, paper, direction and units"
+status = "planned"
+core = false
+
+[[ability]]
+id = "titles"
+upstream = "Title and heading styles, levels and anchors"
+status = "planned"
+core = true
+
+[[ability]]
+id = "toc"
+upstream = "Table of contents, level range, leaders and indent"
+status = "planned"
+core = false
+
+[[ability]]
+id = "lists"
+upstream = "Simple lists and mixed-content list items"
+status = "planned"
+core = true
+
+[[ability]]
+id = "numbering"
+upstream = "Named numbering schemes and multilevel definitions"
+status = "planned"
+core = false
+
+[[ability]]
+id = "tables"
+upstream = "Tables, rows, cells, widths and layout"
+status = "planned"
+core = true
+
+[[ability]]
+id = "table-style"
+upstream = "Named table and first-row styles, positioning, cell margins and spacing"
+status = "planned"
+core = false
+
+[[ability]]
+id = "borders"
+upstream = "Edge overrides, fills and shading"
+status = "planned"
+core = false
+
+[[ability]]
+id = "merge"
+upstream = "Horizontal spans, vertical merges and nested tables"
+status = "planned"
+core = false
+
+[[ability]]
+id = "images"
+upstream = "Image files and bytes, dimension inference, placement and wrapping"
+status = "planned"
+core = true
+
+[[ability]]
+id = "watermark"
+upstream = "Header watermark"
+status = "planned"
+core = false
+
+[[ability]]
+id = "links"
+upstream = "External links, internal anchors and bookmarks"
+status = "planned"
+core = true
+
+[[ability]]
+id = "notes"
+upstream = "Footnotes, endnotes and section numbering"
+status = "planned"
+core = false
+
+[[ability]]
+id = "comments"
+upstream = "Comment text, metadata and ranges"
+status = "planned"
+core = false
+
+[[ability]]
+id = "revisions"
+upstream = "Insertions, deletions and revision visibility"
+status = "planned"
+core = false
+
+[[ability]]
+id = "fields"
+upstream = "Preserved field text and typed field instructions, switches and results"
+status = "planned"
+core = true
+
+[[ability]]
+id = "forms"
+upstream = "Check boxes and legacy text, check box and choice controls"
+status = "planned"
+core = false
+
+[[ability]]
+id = "controls"
+upstream = "Structured text, combo, list and date controls"
+status = "planned"
+core = false
+
+[[ability]]
+id = "drawing"
+upstream = "Lines, shapes, outline, fill, extrusion and shadow"
+status = "planned"
+core = false
+
+[[ability]]
+id = "textbox"
+upstream = "Positioned text boxes, margins and children"
+status = "planned"
+core = false
+
+[[ability]]
+id = "charts"
+upstream = "Chart types, multiple series, labels, axes and legends"
+status = "planned"
+core = false
+
+[[ability]]
+id = "math"
+upstream = "Office Math and MathML expressions"
+status = "planned"
+core = false
+
+[[ability]]
+id = "objects"
+upstream = "Embedded office files"
+status = "planned"
+core = false
+
+[[ability]]
+id = "ruby"
+upstream = "Phonetic text and alignment"
+status = "planned"
+core = false
+
+[[ability]]
+id = "breaks"
+upstream = "Line and page breaks"
+status = "planned"
+core = false
+
+[[ability]]
+id = "properties"
+upstream = "Standard and custom document metadata"
+status = "planned"
+core = false
+
+[[ability]]
+id = "settings"
+upstream = "Proofing, zoom, hyphenation, layout, updates and compatibility"
+status = "planned"
+core = false
+
+[[ability]]
+id = "protection"
+upstream = "Editing restrictions and password options"
+status = "planned"
+core = false
+
+[[ability]]
+id = "units"
+upstream = "Physical dimensions, angle and CSS conversions"
+status = "planned"
+core = false
+
+[[ability]]
+id = "colours"
+upstream = "HTML and named colour conversion"
+status = "planned"
+core = false
+
+[[ability]]
+id = "escaping"
+upstream = "Output escaping switch and special characters"
+status = "planned"
+core = false
+
+[[ability]]
+id = "factory"
+upstream = "Reader and writer selection, file, stream and cache options"
+status = "planned"
+core = false
+
+[[ability]]
+id = "docx"
+upstream = "WordprocessingML, package parts, content types and relationships"
+status = "planned"
+core = true
+
+[[ability]]
+id = "odt"
+upstream = "OpenDocument text output"
+status = "planned"
+core = false
+
+[[ability]]
+id = "rtf"
+upstream = "Rich Text Format output, font and colour tables"
+status = "planned"
+core = false
+
+[[ability]]
+id = "html"
+upstream = "HTML output and writer options"
+status = "planned"
+core = false
+
+[[ability]]
+id = "read-docx"
+upstream = "Word 2007 loading, image options and variables"
+status = "planned"
+core = true
+
+[[ability]]
+id = "read-odt"
+upstream = "OpenDocument text loading"
+status = "planned"
+core = false
+
+[[ability]]
+id = "read-rtf"
+upstream = "RTF loading"
+status = "planned"
+core = false
+
+[[ability]]
+id = "read-html"
+upstream = "Full HTML document loading"
+status = "planned"
+core = false
+
+[[ability]]
+id = "read-doc"
+upstream = "Binary Word 97 loading"
+status = "planned"
+core = false
+
+[[ability]]
+id = "import"
+upstream = "HTML fragments and document import"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css"
+upstream = "CSS and presentational attributes"
+status = "planned"
+core = false
+
+[[ability]]
+id = "html-list"
+upstream = "HTML list depth, start and format"
+status = "planned"
+core = false
+
+[[ability]]
+id = "html-table"
+upstream = "HTML tables, row and cell formatting"
+status = "planned"
+core = false
+
+[[ability]]
+id = "html-image"
+upstream = "HTML images, dimensions and positioning"
+status = "planned"
+core = false
+
+[[ability]]
+id = "variables"
+upstream = "Template discovery, counts, split macros and delimiters"
+status = "planned"
+core = true
+
+[[ability]]
+id = "values"
+upstream = "Scalar, array and map substitutions, limits and line endings"
+status = "planned"
+core = true
+
+[[ability]]
+id = "complex"
+upstream = "Formatted inline and paragraph replacements"
+status = "planned"
+core = false
+
+[[ability]]
+id = "template-image"
+upstream = "Image substitutions, dimensions, ratio and lazy values"
+status = "planned"
+core = false
+
+[[ability]]
+id = "template-chart"
+upstream = "Chart substitution and related parts"
+status = "planned"
+core = false
+
+[[ability]]
+id = "template-check"
+upstream = "Content control checkbox substitution"
+status = "planned"
+core = false
+
+[[ability]]
+id = "blocks"
+upstream = "Clone, index, populate, replace and delete blocks"
+status = "planned"
+core = true
+
+[[ability]]
+id = "rows"
+upstream = "Clone, populate and delete table rows including vertical continuations"
+status = "planned"
+core = true
+
+[[ability]]
+id = "template-file"
+upstream = "Load, inspect, update fields and save template package"
+status = "planned"
+core = false
+
+[[ability]]
+id = "template-xml"
+upstream = "Replace XML ranges and apply caller-supplied stylesheet"
+status = "planned"
+core = false
+
+[[ability]]
+id = "errors"
+upstream = "Invalid options, placement, files and formats"
+status = "planned"
+core = false
+
+[[ability]]
+id = "pdf"
+upstream = "PDF output"
+status = "diverged"
+reason = "PHP delegates layout to an external PHP renderer. Export HTML for the caller’s renderer."
+
+[[ability]]
+id = "rtf-unicode"
+upstream = "RTF Unicode encoding"
+status = "diverged"
+reason = "Use signed UTF-16 units with fallback characters as required by RTF 1.9.1, including surrogate pairs."
+
+[[ability]]
+id = "text-tools"
+upstream = "Unicode helpers, control escapes, decimal formatting and style keys"
+status = "planned"
+
+[[ability]]
+id = "legacy-drawing"
+upstream = "Legacy drawing measurements and RGB conversion"
+status = "planned"
+
+[[ability]]
+id = "page-integers"
+upstream = "Page dimensions in WordprocessingML"
+status = "diverged"
+reason = "Round fractional page dimensions to whole twips for the WordprocessingML integer attributes."
+
+[[ability]]
+id = "toc-target"
+upstream = "Table of contents page reference"
+status = "diverged"
+reason = "Use the actual bookmark name in PAGEREF so the page field resolves to the same target as its link."
+
+[[ability]]
+id = "block-range"
+upstream = "Block replacement and deletion with paragraph properties"
+status = "diverged"
+reason = "Replace whole marker paragraphs. A partial paragraph boundary can leave the reference output malformed."
+
+[[ability]]
+id = "row-range"
+upstream = "Deleting a merged row or the only row"
+status = "diverged"
+reason = "Treat equivalent XML spellings of vertical continuations alike and remove a table when its last data row disappears."
+
+[[ability]]
+id = "word-identifiers"
+upstream = "Character style and review identifiers"
+status = "diverged"
+reason = "Emit matching style IDs and numeric Word review IDs to keep references valid regardless of producer-specific names."
+
+[[ability]]
+id = "scatter-x"
+upstream = "Scatter chart X coordinates"
+status = "diverged"
+reason = "Use numeric literals for numeric X coordinates so both axes have numeric data."

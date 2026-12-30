@@ -1,0 +1,20 @@
+{"generated_by":{"generator":"conformance/php/generate.php","php":"8.4.27","packages":{"phpoffice/math":"0.3.0","phpoffice/phpword":"1.4.0"}},"cases":[
+{"id":"read-docx-source-heading","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"Title","Text":"Cloud","Depth":"3"}]}]}},
+{"id":"read-docx-source-break","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"LakeBlue","Elements":[{"kind":"Text","Text":"Lake"},{"kind":"TextBreak"},{"kind":"Text","Text":"Blue"}]}]}]}},
+{"id":"read-docx-source-tab","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"\t42","Elements":[{"kind":"Text","Text":"\t"},{"kind":"Text","Text":"42"}]}]}]}},
+{"id":"read-docx-source-math","out":{"error":"InvalidInputException"}},
+{"id":"read-docx-source-empty","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextBreak"}]}]}},
+{"id":"read-docx-source-size","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"Sky","Elements":[{"kind":"Text","Text":"Sky","getSize":12.5}]}]}]}},
+{"id":"read-docx-source-sdt","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextBreak"}]}]}},
+{"id":"read-docx-source-mixed","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"Lake island","Elements":[{"kind":"Text","Text":"Lake"},{"kind":"Text","Text":" island"}]}]}]}},
+{"id":"read-odt-source-heading","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"Title","Text":"Cloud","Depth":"3"}]}]}},
+{"id":"read-odt-source-space","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"X   Y\tZ","Elements":[{"kind":"Text","Text":"X"},{"kind":"Text","Text":"   "},{"kind":"Text","Text":"Y"},{"kind":"Text","Text":"\t"},{"kind":"Text","Text":"Z"}]}]}]}},
+{"id":"read-odt-source-list","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"ListItem","Text":"Lake","Depth":0}]}]}},
+{"id":"read-odt-source-empty","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"Text","Text":""}]}]}},
+{"id":"read-odt-source-section","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"Text","Text":"First"}]},{"kind":"Section","Elements":[{"kind":"Text","Text":"Second"}]}]}},
+{"id":"read-odt-source-plain","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"Text","Text":"Cloud"}]}]}},
+{"id":"metadata-Word2007","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"Sea","Elements":[{"kind":"Text","Text":"Sea"}]}]}],"DocInfo.Title":"Lake","DocInfo.Creator":"Editor","DocInfo.Subject":"Weather","Settings.Zoom":"125"}},
+{"id":"metadata-ODText","out":{"kind":"PhpWord","Sections":[{"kind":"Section","Elements":[{"kind":"TextRun","Text":"Sea","Elements":[{"kind":"Text","Text":"Sea"}]}]}],"DocInfo.Title":"Lake","DocInfo.Creator":"Editor","DocInfo.Subject":"Weather","Settings.Zoom":100}},
+{"id":"blocks-noprops-deleteBlock","out":{"before":{"a":1,"/a":1},"after":[],"parts":{"word/document.xml":["application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",["w:body",[],["w:sectPr",[]]]]}}},
+{"id":"blocks-noprops-replaceBlock","out":{"before":{"a":1,"/a":1},"after":[],"parts":{"word/document.xml":["application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",["w:body",[],["w:p",[]],["w:sectPr",[]]]]}}}
+]}

@@ -1,0 +1,20 @@
+{"cases":[
+{"id":"read-docx-source-heading","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><w:pPr><w:pStyle w:val=\"Heading3\"/></w:pPr><w:r><w:t>Cloud</w:t></w:r></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-break","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><w:r><w:t>Lake</w:t><w:br/><w:t>Blue</w:t></w:r></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-tab","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><w:r><w:tab/><w:t>42</w:t></w:r></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-math","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-empty","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-size","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><w:r><w:rPr><w:sz w:val=\"25\"/><w:b w:val=\"0\"/></w:rPr><w:t>Sky</w:t></w:r></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-sdt","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><w:sdt><w:sdtContent><w:r><w:t>Cloud</w:t></w:r></w:sdtContent></w:sdt></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-docx-source-mixed","ability":"read-docx","format":"Word2007","read":"Word2007","body":"<w:p><w:r><w:t>Lake</w:t></w:r><w:r><w:t> island</w:t></w:r></w:p><w:sectPr/>","nodes":[["Section"]]},
+{"id":"read-odt-source-heading","ability":"read-odt","format":"ODText","read":"ODText","body":"<text:h text:outline-level=\"3\">Cloud</text:h>","nodes":[["Section"]]},
+{"id":"read-odt-source-space","ability":"read-odt","format":"ODText","read":"ODText","body":"<text:p><text:span>X<text:s text:c=\"3\"/>Y<text:tab/>Z</text:span></text:p>","nodes":[["Section"]]},
+{"id":"read-odt-source-list","ability":"read-odt","format":"ODText","read":"ODText","body":"<text:list><text:list-item><text:p>Lake</text:p></text:list-item></text:list>","nodes":[["Section"]]},
+{"id":"read-odt-source-empty","ability":"read-odt","format":"ODText","read":"ODText","body":"<text:p/>","nodes":[["Section"]]},
+{"id":"read-odt-source-section","ability":"read-odt","format":"ODText","read":"ODText","body":"<text:section text:name=\"A\"><text:p>First</text:p></text:section><text:section text:name=\"B\"><text:p>Second</text:p></text:section>","nodes":[["Section"]]},
+{"id":"read-odt-source-plain","ability":"read-odt","format":"ODText","read":"ODText","body":"<text:p>Cloud</text:p>","nodes":[["Section"]]},
+{"id":"metadata-Word2007","ability":"properties","read":"Word2007","format":"Word2007","info":{"title":"Lake","creator":"Editor","subject":"Weather"},"settings":{"zoom":125},"inspect":["DocInfo.Title","DocInfo.Creator","DocInfo.Subject","Settings.Zoom"],"nodes":[["Section",[],[["Text",["Sea"]]]]]},
+{"id":"metadata-ODText","ability":"properties","read":"ODText","format":"ODText","info":{"title":"Lake","creator":"Editor","subject":"Weather"},"settings":{"zoom":125},"inspect":["DocInfo.Title","DocInfo.Creator","DocInfo.Subject","Settings.Zoom"],"nodes":[["Section",[],[["Text",["Sea"]]]]]},
+{"id":"blocks-noprops-deleteBlock","ability":"blocks","nodes":[["Section"]],"body":"<w:p><w:r><w:t>${a}</w:t></w:r></w:p><w:p><w:r><w:t>Lake</w:t></w:r></w:p><w:p><w:r><w:t>${/a}</w:t></w:r></w:p><w:sectPr/>","template":[["deleteBlock","a"]]},
+{"id":"blocks-noprops-replaceBlock","ability":"blocks","nodes":[["Section"]],"body":"<w:p><w:r><w:t>${a}</w:t></w:r></w:p><w:p><w:r><w:t>Lake</w:t></w:r></w:p><w:p><w:r><w:t>${/a}</w:t></w:r></w:p><w:sectPr/>","template":[["replaceBlock","a","<w:p/>"]]}
+]}

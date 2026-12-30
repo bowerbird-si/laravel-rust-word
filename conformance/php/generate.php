@@ -1,7 +1,7 @@
 <?php
 
 // Runs every case in ../cases through phpoffice/phpword and writes ../fixtures/<group>.json with a
-// provenance header. Replace the dispatch with the package's calls.
+// provenance header.
 
 declare(strict_types=1);
 
@@ -18,29 +18,43 @@ foreach ($installed['packages'] ?? $installed as $package) {
 }
 ksort($versions);
 
-foreach (glob($casesDir . '/*.json') ?: [] as $file) {
-    $group = basename($file, '.json');
-    $cases = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
-    $out = [];
-    foreach ($cases['cases'] as $case) {
-        $out[] = ['id' => $case['id'], 'out' => dispatch($case)];
+require __DIR__.'/observe.php';
+require __DIR__.'/scenarios.php';
+date_default_timezone_set('UTC');
+error_reporting(E_ERROR | E_PARSE);
+libxml_use_internal_errors(true);
+$flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
+$files = isset($argv[1]) ? [$argv[1]] : glob("$casesDir/*.json");
+foreach ($files as $file) {
+    $in = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+    $lines = [];
+    foreach ($in['cases'] ?? [$in] as $case) {
+        $dir = sys_get_temp_dir().'/word-'.bin2hex(random_bytes(8));
+        mkdir($dir, 0700);
+        ob_start();
+        try {
+            $result = scenario($case, $dir);
+        } catch (Throwable $e) {
+            if (getenv('WORD_DEBUG')) {
+                fwrite(STDERR, $case['id'].' '.get_class($e).' '.$e->getMessage()."\n");
+            }
+            $result = ['error'=>(new ReflectionClass($e))->getShortName()];
+        } finally {
+            ob_end_clean();
+            foreach (glob("$dir/*") as $tmp) unlink($tmp);
+            rmdir($dir);
+            libxml_clear_errors();
+        }
+        if (isset($argv[1]) && !isset($in['cases'])) {
+            echo json_encode($result, $flags)."\n";
+            continue;
+        }
+        $lines[] = json_encode(['id'=>$case['id'],'out'=>$result], $flags);
     }
-    $fixture = [
-        'generated_by' => [
-            'generator' => 'conformance/php/generate.php',
-            'php' => PHP_VERSION,
-            'packages' => $versions,
-        ],
-        'group' => $group,
-        'cases' => $out,
-    ];
-    file_put_contents("$outDir/$group.json", json_encode($fixture, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
-}
-
-/** @param array<string, mixed> $case */
-function dispatch(array $case): mixed
-{
-    return match ($case['fn']) {
-        default => throw new InvalidArgumentException("unknown fn {$case['fn']}"),
-    };
+    if (isset($argv[1])) {
+        if (isset($in['cases'])) echo '{"cases":['.implode(",\n",$lines)."]}\n";
+    } else {
+        $meta = ['generator'=>'conformance/php/generate.php','php'=>PHP_VERSION,'packages'=>$versions];
+        file_put_contents("$outDir/".basename($file), '{"generated_by":'.json_encode($meta,$flags).',"cases":['."\n".implode(",\n",$lines)."\n]}\n");
+    }
 }

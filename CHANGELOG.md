@@ -8,4 +8,4 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
-- The package scaffold.
+- The package scaffold, document specification and PHP conformance corpus.

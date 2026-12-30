@@ -1,4 +1,4 @@
-//! Independent Rust implementation of the behaviour of phpoffice/phpword: TODO: one sentence on what laravel-rust-word does.
+//! Independent Rust implementation of the behaviour of phpoffice/phpword: document creation, templates and conversion.
 //!
 //! Upstream: <https://github.com/PHPOffice/PHPWord>
 //!
