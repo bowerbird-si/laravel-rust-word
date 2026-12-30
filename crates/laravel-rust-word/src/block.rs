@@ -47,7 +47,14 @@ impl Paragraph {
         self
     }
     pub(crate) fn block(&self, x: &mut String, bookmark: &mut usize) -> io::Result<bool> {
-        if self.page_break {
+        if let Some(field) = &self.instruction {
+            field.write(x)?;
+        } else if !self.bookmark.is_empty() {
+            x.push_str(&format!(r#"<w:bookmarkStart w:id="{bookmark}" w:name=""#));
+            literal(x, &self.bookmark)?;
+            x.push_str(&format!(r#""/><w:bookmarkEnd w:id="{bookmark}"/>"#));
+            *bookmark += 1;
+        } else if self.page_break {
             x.push_str(r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#);
         } else if self.text_break {
             x.push_str("<w:p/>");
@@ -76,8 +83,8 @@ impl Paragraph {
             }
             if depth != 0 {
                 x.push_str(&format!(r#"<w:bookmarkEnd w:id="{bookmark}"/>"#));
-                *bookmark += 1;
             }
+            *bookmark += 1;
             x.push_str("</w:p>");
         } else {
             return Ok(false);

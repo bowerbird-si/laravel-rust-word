@@ -1,7 +1,7 @@
 use crate::docx::{MAX, invalid, literal, prop};
 use std::io;
 /// Direct paragraph indentation.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Indentation {
     /// Left indent in twips.
     pub left: i32,
@@ -15,7 +15,7 @@ pub struct Indentation {
     pub first_line_chars: i32,
 }
 /// Ordered tab stop.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TabStop {
     /// Tab type.
     pub kind: String,
@@ -25,7 +25,7 @@ pub struct TabStop {
     pub position: i32,
 }
 /// Direct paragraph properties. Omitted distances inherit the enclosing style.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParagraphFormat {
     /// Horizontal alignment.
     pub alignment: String,

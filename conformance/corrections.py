@@ -49,6 +49,11 @@ def standard_tables(expected):
                 if children!=node[2:]:
                     node[2:]=children
                     applied.add("document-settings-order")
+        if node[0] == "w:p":
+            for i, child in enumerate(node[2:], 2):
+                if child == ["w:br", []]:
+                    node[i] = ["w:r", [], child]
+                    applied.add("break-inside-run")
         if node[0] == "w:tblGrid":
             for col in node[2:]:
                 if col[:1] == ["w:gridCol"] and isinstance(col[1], dict) and col[1].get("w:type") == "dxa":

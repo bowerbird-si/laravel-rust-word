@@ -15,6 +15,21 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        bookmark: s(&v["bookmark"]).into(),
+        instruction: v["instruction"].as_object().map(|_| {
+            let f = &v["instruction"];
+            Box::new(laravel_rust_word::Instruction {
+                kind: s(&f["kind"]).into(),
+                text: s(&f["text"]).into(),
+                format: s(&f["format"]).into(),
+                number_format: s(&f["numberFormat"]).into(),
+                date_format: s(&f["dateFormat"]).into(),
+                name: s(&f["name"]).into(),
+                style: s(&f["style"]).into(),
+                macro_name: s(&f["macro"]).into(),
+                options: a(&f["options"]).iter().map(|v| s(v).into()).collect(),
+            })
+        }),
         preserve: s(&v["preserve"]).into(),
         text_box: if v["box"].is_object() {
             let f = &v["box"];
@@ -217,6 +232,16 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
         let f = &item[1];
         if let Some(target) = f["target"].as_str() {
             p.link(target, s(&item[0]), f["internal"] == true);
+            if let Some(run) = p.runs.last_mut() {
+                run.font = Font {
+                    bold: f["bold"].as_bool(),
+                    italic: f["italic"].as_bool(),
+                    name: f["name"].as_str().map(String::from),
+                    colour: f["color"].as_str().map(String::from),
+                    underline: f["underline"].as_str().map(String::from),
+                    ..Font::default()
+                };
+            }
             continue;
         }
         if f["break"] == true {
@@ -631,7 +656,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if matches!(e.to_string().as_str(),"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if matches!(e.to_string().as_str(),"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

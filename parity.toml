@@ -603,3 +603,10 @@ upstream = "Word2007 document-settings-order"
 status = "diverged"
 reason = "PHP writes invalid XML here. Use the CT_Settings element sequence."
 core = false
+
+[[ability]]
+id = "break-inside-run"
+upstream = "Inline Word2007 line breaks"
+status = "diverged"
+reason = "PHP writes invalid XML here. A paragraph line break belongs inside a run."
+core = false

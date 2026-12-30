@@ -106,6 +106,10 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Unevaluated Word instruction.
+    pub instruction: Option<Box<crate::Instruction>>,
+    /// Named bookmark paragraph boundary.
+    pub bookmark: String,
     /// Braced field instructions from trusted application text.
     pub preserve: String,
     /// A framed story.
@@ -160,7 +164,7 @@ pub struct Run {
     pub font: Font,
 }
 /// Font style. `Font::default()` inherits all properties.
-#[derive(Default, Debug, Clone)]
+#[derive(PartialEq, Default, Debug, Clone)]
 pub struct Font {
     /// Right-to-left script direction.
     pub rtl: bool,

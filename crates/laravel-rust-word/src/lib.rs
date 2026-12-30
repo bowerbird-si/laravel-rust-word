@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod instruction;
+pub use instruction::Instruction;
 mod helpers;
 pub use helpers::{control_escapes, decimal, drawing, unicode_controls, utf8};
 mod settings;

@@ -124,7 +124,13 @@ pub(crate) fn paragraphs(
         if x.len() > MAX {
             return Err(invalid("output exceeds 128 MiB"));
         }
-        if p.picture.as_ref().is_some_and(|p| p.watermark) {
+        if p.picture.as_ref().is_some_and(|p| p.watermark)
+            || p.runs.len() == 1
+                && p.runs[0].link.is_some()
+                && p.style.is_none()
+                && p.list.is_none()
+                && p.format == crate::ParagraphFormat::default()
+        {
             x.push_str("<w:p>");
         } else if !p.formula.is_empty() && p.style.is_none() {
             x.push_str("<w:p><w:r><w:rPr/></w:r>");
@@ -162,7 +168,7 @@ pub(crate) fn paragraphs(
                 story.hyperlink(x, link)?;
             }
             x.push_str("<w:r>");
-            if r.link.is_none() {
+            if r.link.is_none() || r.font != Font::default() {
                 font(x, &r.font)?;
             }
             x.push_str(r#"<w:t xml:space="preserve">"#);

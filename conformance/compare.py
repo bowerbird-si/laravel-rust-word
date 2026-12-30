@@ -278,7 +278,8 @@ def prepare(c, file):
                 ps.append({"format":paragraph(args,0),"runs": [r for p in story(children,True) for r in p.get("runs", [])]})
             elif kind == "Link" and args and isinstance(args[0],str):
                 text=args[1] if len(args)>1 and isinstance(args[1],str) else args[0]
-                ps.append({"runs":[[text,{"target":args[0],"internal":len(args)>4 and args[4]}]]})
+                font=args[2] if len(args)>2 and isinstance(args[2],dict) else {}
+                ps.append({"format":paragraph(args,3),"runs":[[text,{**font,"target":args[0],"internal":len(args)>4 and args[4]}]]})
             elif kind == "TextBreak":
                 count=args[0] if args and isinstance(args[0],int) else 1
                 if count>10000:
@@ -291,6 +292,16 @@ def prepare(c, file):
                 ps.append({"heading":args[1] if len(args)>1 else 1,"runs":[[args[0],{}]]})
             elif kind == "Field" and len(args)==1 and args[0] in ("PAGE","NUMPAGES","FILENAME","DATE"):
                 ps.append({"field":args[0]})
+            elif kind == "Bookmark":
+                ps.append({"bookmark":args[0]})
+            elif kind == "Field" and not inline:
+                props=args[1] if len(args)>1 else {}
+                options=args[2] if len(args)>2 else []
+                mapping={"numformat":"numberFormat","dateformat":"dateFormat","macroname":"macro","StyleIdentifier":"style","name":"name","format":"format"}
+                fields={mapping[k]:v for k,v in props.items() if k in mapping}
+                if not isinstance(options,list) or set(props)-mapping.keys():
+                    options=["unknown"]
+                ps.append({"instruction":{**fields,"kind":args[0],"options":options,"text":args[3] if len(args)>3 else ""}})
             elif kind == "Table":
                 rows = []
                 rowstyles = []
@@ -386,7 +397,7 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want) + clone_rules
