@@ -52,3 +52,5 @@ pub use adapter::WordConfig;
 mod table;
 pub use table::{Cell, Table};
 mod complex;
+mod media;
+pub use media::ImageOptions;

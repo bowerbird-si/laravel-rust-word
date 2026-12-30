@@ -152,6 +152,22 @@ fn observe(v: &V) -> io::Result<V> {
                         border: None,
                     },
                 )?,
+                "setImageValue" => {
+                    let opts = &op[2];
+                    let dimension = |k: &str| {
+                        opts.get(k)
+                            .map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))
+                    };
+                    t.set_image(
+                        key,
+                        laravel_rust_word::ImageOptions {
+                            width: dimension("width"),
+                            height: dimension("height"),
+                            ratio: opts["ratio"].as_bool(),
+                        },
+                        || fs::read(s(&v["image"])),
+                    )?
+                }
                 "cloneBlock" => {
                     if op[3] != false {
                         t.clone_block(key, op[2].as_u64().unwrap_or(1) as usize, op[4] == true)?

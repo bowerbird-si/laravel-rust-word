@@ -149,9 +149,10 @@ impl Template {
         self.right = right.into();
         Ok(())
     }
-    fn scan<'v>(
+    pub(crate) fn scan<'v>(
         &self,
         data: &[u8],
+        picture: bool,
         mut visit: impl FnMut(&str) -> Option<&'v str>,
     ) -> io::Result<Option<Vec<u8>>> {
         let doc = parse(data)?;
@@ -233,21 +234,28 @@ impl Template {
                 }
                 literal(&mut output, &nodes[k].text[cursor..a - base])?;
                 let prefix = nodes[k].prefix;
-                for (i, line) in value
-                    .replace("\r\n", "\n")
-                    .replace('\r', "\n")
-                    .split('\n')
-                    .enumerate()
-                {
-                    if i > 0 {
-                        append(
-                            &mut output,
-                            &format!(r#"</{prefix}t><{prefix}br/><{prefix}t xml:space="preserve">"#),
-                        )?
-                    }
-                    literal(&mut output, line)?;
-                    if output.len() > ENTRY {
-                        return Err(invalid("story exceeds 32 MiB"));
+                if picture {
+                    append(
+                        &mut output,
+                        &format!(r#"</{prefix}t>{value}<{prefix}t xml:space="preserve">"#),
+                    )?;
+                } else {
+                    for (i, line) in value
+                        .replace("\r\n", "\n")
+                        .replace('\r', "\n")
+                        .split('\n')
+                        .enumerate()
+                    {
+                        if i > 0 {
+                            append(
+                                &mut output,
+                                &format!(r#"</{prefix}t><{prefix}br/><{prefix}t xml:space="preserve">"#),
+                            )?
+                        }
+                        literal(&mut output, line)?;
+                        if output.len() > ENTRY {
+                            return Err(invalid("story exceeds 32 MiB"));
+                        }
                     }
                 }
                 while base + nodes[k].text.len() < at {
@@ -274,7 +282,7 @@ impl Template {
         let mut out: Vec<(String, usize)> = Vec::new();
         let mut index = HashMap::new();
         for n in &self.stories {
-            self.scan(&self.parts[n], |name| {
+            self.scan(&self.parts[n], false, |name| {
                 let i = *index.entry(name.to_owned()).or_insert_with(|| {
                     out.push((name.into(), 0));
                     out.len() - 1
@@ -298,7 +306,7 @@ impl Template {
         let mut total: usize = self.parts.values().map(Vec::len).sum();
         for n in &self.stories {
             let mut count = 0;
-            if let Some(bytes) = self.scan(&self.parts[n], |s| {
+            if let Some(bytes) = self.scan(&self.parts[n], false, |s| {
                 if s == key && (limit < 0 || count < limit) {
                     count += 1;
                     Some(value)

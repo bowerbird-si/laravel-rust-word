@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-NS = {"http://schemas.openxmlformats.org/wordprocessingml/2006/main": "w",
+NS = {"urn:schemas-microsoft-com:vml":"v", "urn:schemas-microsoft-com:office:office":"o", "http://schemas.openxmlformats.org/wordprocessingml/2006/main": "w",
       "http://schemas.openxmlformats.org/officeDocument/2006/math": "m",
       "http://schemas.openxmlformats.org/officeDocument/2006/relationships": "r",
       "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
@@ -60,7 +60,7 @@ def package(file):
         for link in ET.fromstring(z.read("word/_rels/document.xml.rels")):
             name = "word/" + link.get("Target")
             links[link.get("Id")] = [link.get("Type").split("/")[-1], types.get(name, "?"),
-                                      name in z.namelist(), name]
+                                      name in z.namelist()] + ([name] if name.endswith(".xml") else [])
         result = {}
         for name in z.namelist():
             if not re.fullmatch(r"word/(document|header\d+|footer\d+|charts/chart\d+)\.xml", name):
@@ -143,6 +143,9 @@ def prepare(c, file):
             elif op[0] == "setValue" and isinstance(op[1], list):
                 vals = op[2] if isinstance(op[2], list) else [op[2]] * len(op[1])
                 rec["template"].extend(["setValue", k, vals[i] if i < len(vals) else ""] for i, k in enumerate(op[1]))
+            elif op[0] == "setImageValue":
+                rec["template"].append(op)
+                rec["image"] = str(ROOT / "assets" / "tile.png")
             else:
                 rec["template"].append(op)
     def story(nodes):
@@ -191,7 +194,7 @@ def prepare(c, file):
                     unsupported.add("page." + key)
         sec["body"] = story(blocks)
         rec["sections"].append(sec)
-    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability"})
+    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy"})
     return rec, sorted(unsupported)
 
 

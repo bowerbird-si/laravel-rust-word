@@ -89,7 +89,7 @@ impl Template {
     }
 }
 const CHECK: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
-fn insert_xml(bytes: &[u8], fragment: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn insert_xml(bytes: &[u8], fragment: &str) -> io::Result<Vec<u8>> {
     let doc = parse(bytes)?;
     let root = doc.root_element();
     let s = doc.input_text();

@@ -1,0 +1,196 @@
+use crate::{
+    Template,
+    complex::insert_xml,
+    docx::{MAX, Parts, invalid, literal},
+    parts::{RELNS, RELSSTART, WORDNS},
+    template::parse,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    io::{self, Cursor},
+};
+/// Optional SetImageValue overrides. `ImageOptions::default()` preserves the aspect ratio.
+#[derive(Clone, Debug, Default)]
+pub struct ImageOptions {
+    /// Width including optional unit.
+    pub width: Option<String>,
+    /// Height including optional unit.
+    pub height: Option<String>,
+    /// Fit inside the requested box.
+    pub ratio: Option<bool>,
+}
+fn size(raw: &str, default: f64) -> (f64, &str) {
+    if raw == "auto" {
+        return (0., "auto");
+    }
+    let end = raw
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(raw.len());
+    let (number, unit) = raw.split_at(end);
+    if matches!(
+        unit,
+        "" | "cm" | "mm" | "in" | "pt" | "pc" | "px" | "%" | "em" | "ex"
+    ) && let Ok(n) = number.parse::<f64>()
+        && n > 0.
+        && n <= 1e6
+    {
+        return (n, if unit.is_empty() { "px" } else { unit });
+    }
+    (default, "px")
+}
+fn dim(n: f64, unit: &str) -> String {
+    if unit == "auto" {
+        "auto".into()
+    } else {
+        format!("{n}{unit}")
+    }
+}
+impl ImageOptions {
+    fn dimensions(&self, args: &str, ratio: f64) -> String {
+        let (mut width, mut height, mut fit) = ("", "", true);
+        for (i, s) in args.split(':').enumerate() {
+            let (k, v) = s.split_once('=').unwrap_or(("", s));
+            match (k, i) {
+                ("ratio", _) | ("", 2) => fit = !matches!(v, "" | "f" | "-" | "false"),
+                ("size", _) | ("", 0) if v.contains('x') && !v.ends_with("px") => {
+                    (width, height) = v.split_once('x').unwrap_or((v, ""))
+                }
+                ("width", _) | ("", 0) => width = v,
+                ("height", _) | ("", 1) if height.is_empty() => height = v,
+                _ => {}
+            }
+        }
+        let (mut w, u) = size(self.width.as_deref().unwrap_or(width), 115.);
+        let (mut h, v) = size(self.height.as_deref().unwrap_or(height), 70.);
+        if self.ratio.unwrap_or(fit) && u == v && u != "auto" {
+            if h * ratio > w {
+                h = w / ratio
+            } else {
+                w = h * ratio
+            }
+        }
+        format!("width:{};height:{}", dim(w, u), dim(h, v))
+    }
+}
+fn add_rel(parts: &mut Parts, story: &str, target: &str) -> io::Result<String> {
+    let (dir, leaf) = story
+        .rsplit_once('/')
+        .map_or((String::new(), story), |(d, n)| (format!("{d}/"), n));
+    let path = format!("{dir}_rels/{leaf}.rels");
+    let blank = format!("{RELSSTART}</Relationships>");
+    let b = parts.get(&path).map_or(blank.as_bytes(), Vec::as_slice);
+    let doc = parse(b)?;
+    let ids: HashSet<_> = doc.descendants().filter_map(|n| n.attribute("Id")).collect();
+    let id = (1..=100_000)
+        .map(|i| format!("rId{i}"))
+        .find(|k| !ids.contains(k.as_str()))
+        .ok_or_else(|| invalid("relationship limit"))?;
+    let rels = insert_xml(
+        b,
+        &format!(r#"<Relationship Id="{id}" Type="{RELNS}/image" Target="{target}"/>"#),
+    )?;
+    parts.insert(path, rels);
+    Ok(id)
+}
+impl Template {
+    /// Insert a PNG from a lazy supplier, e.g. `t.set_image("logo",options,||Ok(data))?`.
+    pub fn set_image(
+        &mut self,
+        name: &str,
+        options: ImageOptions,
+        load: impl FnOnce() -> io::Result<Vec<u8>>,
+    ) -> io::Result<()> {
+        let prefix = format!("{name}:");
+        let matches = |k: &str| k == name || k.starts_with(&prefix);
+        let variables = self.variables()?;
+        if !variables.iter().any(|(k, _)| matches(k)) {
+            return Ok(());
+        }
+        let image = load()?;
+        if image.len() > 16 << 20 {
+            return Err(invalid("image limit"));
+        }
+        let mut reader = png::Decoder::new(Cursor::new(&image))
+            .read_info()
+            .map_err(|_| invalid("invalid PNG"))?;
+        let info = reader.info();
+        let (w, h) = (info.width, info.height);
+        if u64::from(w) * u64::from(h) > 32_000_000 || info.animation_control.is_some() {
+            return Err(invalid("image pixel or frame limit"));
+        }
+        let mut decoded = vec![
+            0;
+            reader
+                .output_buffer_size()
+                .filter(|n| *n <= MAX)
+                .ok_or_else(|| invalid("decoded image limit"))?
+        ];
+        reader
+            .next_frame(&mut decoded)
+            .map_err(|_| invalid("invalid PNG data"))?;
+        drop(decoded);
+        let mut next = self.parts.clone();
+        let mut media = HashMap::new();
+        let mut total: usize = next.values().map(Vec::len).sum();
+        for story in &self.stories {
+            let mut names = HashSet::new();
+            self.scan(&self.parts[story], false, |k| {
+                if matches(k) {
+                    names.insert(k.to_owned());
+                }
+                None
+            })?;
+            if names.is_empty() {
+                continue;
+            }
+            let dir = story
+                .rsplit_once('/')
+                .map_or(String::new(), |(d, _)| format!("{d}/"));
+            let target = if let Some(v) = media.get(&dir) {
+                String::clone(v)
+            } else {
+                let target = (1..=4097)
+                    .map(|i| format!("media/image{i}.png"))
+                    .find(|n| !next.contains_key(&format!("{dir}{n}")))
+                    .ok_or_else(|| invalid("media part limit"))?;
+                total += image.len();
+                if total > MAX {
+                    return Err(invalid("package limit"));
+                }
+                media.insert(dir.clone(), target.clone());
+                next.insert(format!("{dir}{target}"), image.clone());
+                let mut safe = String::new();
+                literal(&mut safe, &format!("{dir}{target}"))?;
+                let types = insert_xml(
+                    &next["[Content_Types].xml"],
+                    &format!(r#"<Override PartName="/{safe}" ContentType="image/png"/>"#),
+                )?;
+                next.insert("[Content_Types].xml".into(), types);
+                target
+            };
+            let id = add_rel(&mut next, story, &target)?;
+            let mut replacements = HashMap::new();
+            for k in names {
+                let style = options.dimensions(
+                    k.strip_prefix(&prefix).unwrap_or_default(),
+                    f64::from(w) / f64::from(h),
+                );
+                replacements.insert(k,format!(r##"<w:pict xmlns:w="{WORDNS}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="{RELNS}"><v:shape type="#_x0000_t75" filled="f" stroked="f" style="{style}"><v:imagedata r:id="{id}" o:title=""/></v:shape></w:pict>"##));
+            }
+            if let Some(b) = self.scan(&self.parts[story], true, |key| {
+                replacements.get(key).map(String::as_str)
+            })? {
+                total = total - self.parts[story].len() + b.len();
+                if total > MAX {
+                    return Err(invalid("package limit"));
+                }
+                next.insert(story.clone(), b);
+            }
+        }
+        if next.len() > 4096 || next.values().map(Vec::len).sum::<usize>() > MAX {
+            return Err(invalid("package limit"));
+        }
+        self.parts = next;
+        Ok(())
+    }
+}
