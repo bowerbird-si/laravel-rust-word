@@ -647,3 +647,26 @@ fn finite_value(value: &str, marker: &str) -> io::Result<String> {
     }
     Ok(out)
 }
+
+impl Template {
+    /// Substitute names in order. Missing values become empty strings.
+    pub fn set_parallel(&mut self, names: &[&str], values: &[&str]) -> io::Result<()> {
+        if names.len() > 1_000_000 {
+            return Err(invalid("replacement count"));
+        }
+        let pairs: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, &k)| (k, values.get(i).copied().unwrap_or_default()))
+            .collect();
+        self.set_values(&pairs)
+    }
+    /// Apply the same literal value to every name.
+    pub fn set_common(&mut self, names: &[&str], value: &str) -> io::Result<()> {
+        if names.len() > 1_000_000 {
+            return Err(invalid("replacement count"));
+        }
+        let pairs: Vec<_> = names.iter().map(|&k| (k, value)).collect();
+        self.set_values(&pairs)
+    }
+}

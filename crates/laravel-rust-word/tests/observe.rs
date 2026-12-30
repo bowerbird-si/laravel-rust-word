@@ -153,6 +153,9 @@ fn observe(v: &V) -> io::Result<V> {
         text.as_bytes().to_vec()
     } else if v["template"].is_array() {
         let mut t = Template::open(&d.docx()?)?;
+        if v["check"] == true {
+            t.replace_xml_block("checkbox","p",r#"<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>${flag}</w:t></w:r></w:sdtContent></w:sdt></w:p>"#)?;
+        }
         if v["delimiters"].is_array() {
             t.delimiters(s(&v["delimiters"][0]), s(&v["delimiters"][1]))?
         }
@@ -160,6 +163,7 @@ fn observe(v: &V) -> io::Result<V> {
         for op in a(&v["template"]) {
             let key = s(&op[1]);
             match s(&op[0]) {
+                "setCheckbox" => t.set_checkbox(key, op[2] == true)?,
                 "setValue" => t.set_value(key, s(&op[2]), op[3].as_i64().unwrap_or(-1))?,
                 "cloneRow" => t.clone_row(key, op[2].as_u64().unwrap_or(1) as usize)?,
                 "deleteRow" => t.delete_row(key)?,

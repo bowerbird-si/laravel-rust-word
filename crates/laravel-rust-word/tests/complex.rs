@@ -36,3 +36,17 @@ fn control() -> Result<(), Box<dyn std::error::Error>> {
     assert!(s.contains("w:val=\"false\""));
     Ok(())
 }
+
+#[test]
+fn checkbox() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("${placeholder}");
+    for (checked, glyph) in [(true, "☒"), (false, "☐")] {
+        let mut t = Template::open(&d.docx()?)?;
+        t.replace_xml_block("placeholder","p",r#"<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>${flag}</w:t></w:r></w:sdtContent></w:sdt></w:p>"#)?;
+        t.set_checkbox("flag", checked)?;
+        let out = Document::from_docx(&t.save()?)?;
+        assert_eq!(out.sections[0].paragraphs[0].runs[0].text, glyph);
+    }
+    Ok(())
+}

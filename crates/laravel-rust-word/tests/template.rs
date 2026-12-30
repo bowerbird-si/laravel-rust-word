@@ -153,3 +153,15 @@ fn repair_at_open() -> std::io::Result<()> {
     assert!(t.variables()?.is_empty());
     Ok(())
 }
+
+#[test]
+fn parallel_values() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("[[a]]/[[b]]/[[c]]");
+    let mut t = Template::open(&d.docx()?)?;
+    t.delimiters("[[", "]]")?;
+    t.set_parallel(&["a", "b", "c"], &["[[b]]", "ok"])?;
+    let out = Document::from_docx(&t.save()?)?;
+    assert_eq!(out.sections[0].paragraphs[0].runs[0].text, "ok/ok/");
+    Ok(())
+}

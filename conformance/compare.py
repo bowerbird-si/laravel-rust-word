@@ -18,7 +18,7 @@ NS = {"urn:schemas-microsoft-com:vml":"v", "urn:schemas-microsoft-com:office:off
       "http://schemas.openxmlformats.org/drawingml/2006/chart": "c",
       "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
       "http://www.w3.org/XML/1998/namespace": "xml"}
-NS.update({"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
+NS.update({"http://schemas.microsoft.com/office/word/2010/wordml":"w14","urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
            "http://www.w3.org/1999/xlink": "xlink", "http://www.w3.org/1998/Math/MathML": ""})
 for prefix in ("text", "office", "style", "manifest"):
     NS[f"urn:oasis:names:tc:opendocument:xmlns:{prefix}:1.0"] = prefix
@@ -204,8 +204,11 @@ def prepare(c, file):
                 else:
                     unsupported.add("page." + key)
         sec["body"] = story(blocks)
+        if c.get("check"):
+            rec["check"] = True
+            sec["body"].insert(0, {"runs": [["${checkbox}", {}]]})
         rec["sections"].append(sec)
-    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract"})
+    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 
