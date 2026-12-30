@@ -46,7 +46,8 @@ fn dim(n: f64, unit: &str) -> String {
     }
 }
 impl ImageOptions {
-    fn dimensions(&self, args: &str, ratio: f64) -> String {
+    fn dimensions(&self, args: &str, native_width: u32, native_height: u32) -> String {
+        let ratio = f64::from(native_width) / f64::from(native_height);
         let (mut width, mut height, mut fit) = ("", "", true);
         for (i, s) in args.split(':').enumerate() {
             let (k, v) = s.split_once('=').unwrap_or(("", s));
@@ -60,9 +61,27 @@ impl ImageOptions {
                 _ => {}
             }
         }
-        let (mut w, u) = size(self.width.as_deref().unwrap_or(width), 115.);
-        let (mut h, v) = size(self.height.as_deref().unwrap_or(height), 70.);
-        if self.ratio.unwrap_or(fit) && u == v && u != "auto" {
+        let width = self.width.as_deref().unwrap_or(width);
+        let (mut w, mut u) = size(width, 115.);
+        let height = self.height.as_deref().unwrap_or(height);
+        let (mut h, mut v) = size(height, 70.);
+        if args.contains(':') && (width.is_empty() || height.is_empty()) {
+            match (width.is_empty(), height.is_empty()) {
+                (true, true) => {
+                    w = f64::from(native_width);
+                    h = f64::from(native_height);
+                }
+                (true, false) if v != "auto" => {
+                    w = h * ratio;
+                    u = v;
+                }
+                (false, true) if u != "auto" => {
+                    h = w / ratio;
+                    v = u;
+                }
+                _ => {}
+            }
+        } else if self.ratio.unwrap_or(fit) && u == v && u != "auto" {
             if h * ratio > w {
                 h = w / ratio
             } else {
@@ -171,10 +190,7 @@ impl Template {
             let id = add_rel(&mut next, story, &target, "image")?;
             let mut replacements = HashMap::new();
             for k in names {
-                let style = options.dimensions(
-                    k.strip_prefix(&prefix).unwrap_or_default(),
-                    f64::from(w) / f64::from(h),
-                );
+                let style = options.dimensions(k.strip_prefix(&prefix).unwrap_or_default(), w, h);
                 replacements.insert(k,format!(r##"<w:pict xmlns:w="{WORDNS}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="{RELNS}"><v:shape type="#_x0000_t75" filled="f" stroked="f" style="{style}"><v:imagedata r:id="{id}" o:title=""/></v:shape></w:pict>"##));
             }
             if let Some(b) = self.scan(&self.parts[story], true, |key| {
