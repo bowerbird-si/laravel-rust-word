@@ -138,6 +138,9 @@ pub(crate) fn paragraphs(
         if let Some(picture) = &p.picture {
             story.picture(x, picture)?;
         }
+        if let Some(b) = &p.text_box {
+            b.write(x, depth, story)?;
+        }
         crate::math::write(x, &p.formula)?;
         if let Some(chart) = &p.chart {
             id += 1;

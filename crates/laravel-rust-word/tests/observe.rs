@@ -15,6 +15,34 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        text_box: if v["box"].is_object() {
+            let f = &v["box"];
+            let num = |key: &str| f[key].as_f64().unwrap_or_default();
+            let frame = laravel_rust_word::Frame {
+                width: num("width"),
+                height: num("height"),
+                left: num("marginLeft"),
+                top: num("marginTop"),
+                positioning: s(&f["positioning"]).into(),
+                wrap: s(&f["wrappingStyle"]).into(),
+                pixels: false,
+            };
+            Some(Box::new(laravel_rust_word::TextBox {
+                frame,
+                border_color: s(&f["borderColor"]).into(),
+                background: s(&f["bgColor"]).into(),
+                border_size: f["borderSize"].as_u64().map(|n| n as u16),
+                insets: f["insets"]
+                    .as_array()
+                    .map(|a| std::array::from_fn(|i| a[i].as_u64().unwrap_or_default() as u32)),
+                content: a(&v["children"])
+                    .iter()
+                    .map(paragraph)
+                    .collect::<io::Result<_>>()?,
+            }))
+        } else {
+            None
+        },
         list: v["list"].as_object().map(|_| {
             let l = &v["list"];
             laravel_rust_word::ListItem {

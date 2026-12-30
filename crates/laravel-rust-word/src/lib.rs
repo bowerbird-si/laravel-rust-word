@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod textbox;
+pub use textbox::TextBox;
 mod numbering;
 pub use numbering::{Level, ListItem, Numbering};
 mod picture;

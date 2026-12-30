@@ -256,6 +256,11 @@ def prepare(c, file):
                     li["preset"]=style.get("listType",0)
                 runs=[[args[0],args[2] if len(args)>2 and isinstance(args[2],dict) else {}]] if simple else [r for p in story(children,True) for r in p.get("runs",[])]
                 ps.append({"format":paragraph(args,i+1),"list":li,"runs":runs})
+            elif kind == "TextBox" and not inline:
+                frame=dict(args[0]) if args else {}
+                if "innerMargin" in frame:
+                    frame["insets"]=[frame["innerMargin"]]*4
+                ps.append({"box":frame,"children":story(children),"format":{"alignment":frame.get("alignment","")}})
             elif kind == "Remove":
                 if args and 0 <= args[0] < len(ps):
                     ps[args[0]] = None
@@ -349,7 +354,7 @@ def run(lang, cases, expected, report, samples):
             want = expected[case["id"]]
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("lists-preset-9","numbering-decimal","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("lists-preset-9","numbering-decimal","textbox-frame","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want)

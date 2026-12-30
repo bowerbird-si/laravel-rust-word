@@ -73,7 +73,12 @@ fn preset(kind: u8) -> Numbering {
     }
     Numbering {
         name: String::new(),
-        kind: "hybridMultilevel".into(),
+        kind: if kind >= 8 {
+            "multilevel"
+        } else {
+            "hybridMultilevel"
+        }
+        .into(),
         levels,
     }
 }

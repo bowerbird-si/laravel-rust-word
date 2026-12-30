@@ -94,6 +94,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// A framed story.
+    pub text_box: Option<Box<crate::TextBox>>,
     /// Numbered or bulleted list membership.
     pub list: Option<crate::ListItem>,
     /// Picture in the current story.
