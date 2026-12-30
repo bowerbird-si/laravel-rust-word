@@ -54,3 +54,5 @@ pub use table::{Cell, Table};
 mod complex;
 mod media;
 pub use media::ImageOptions;
+mod files;
+mod repair;

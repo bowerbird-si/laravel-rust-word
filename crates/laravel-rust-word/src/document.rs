@@ -106,6 +106,30 @@ pub struct Run {
 /// Font style. `Font::default()` inherits all properties.
 #[derive(Default, Debug, Clone)]
 pub struct Font {
+    /// Right-to-left script direction.
+    pub rtl: bool,
+    /// Suppress display of this run.
+    pub hidden: bool,
+    /// Disable proofing of this run.
+    pub no_proof: bool,
+    /// Width as a percentage, zero for inherited.
+    pub scale: i16,
+    /// Character spacing in twips.
+    pub spacing: i16,
+    /// Kerning threshold in points.
+    pub kerning: i16,
+    /// Baseline displacement in half points.
+    pub position: i16,
+    /// Superscript or subscript.
+    pub vertical: Option<String>,
+    /// Named Word highlight colour.
+    pub highlight: Option<String>,
+    /// Double strikeout.
+    pub double_strike: bool,
+    /// Small capitals.
+    pub small_caps: Option<bool>,
+    /// Full capitals.
+    pub all_caps: Option<bool>,
     /// Named character style.
     pub style: Option<String>,
     /// Typeface.

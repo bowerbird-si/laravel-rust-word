@@ -88,7 +88,10 @@ fn append(out: &mut String, s: &str) -> io::Result<()> {
 impl Template {
     /// Load an in-memory Word2007 document, e.g. `Template::open(&bytes)?`.
     pub fn open(data: &[u8]) -> io::Result<Self> {
-        let parts = unpack(data)?;
+        Self::open_package(data, true)
+    }
+    pub(crate) fn open_package(data: &[u8], repair: bool) -> io::Result<Self> {
+        let mut parts = unpack(data)?;
         let types = parse(
             parts
                 .get("[Content_Types].xml")
@@ -132,6 +135,9 @@ impl Template {
         stories.extend(footers);
         for n in &stories {
             parse(parts.get(n).ok_or_else(|| invalid("missing story"))?)?;
+            if repair && let Some(bytes) = crate::repair::repair(&parts[n])? {
+                parts.insert(n.clone(), bytes);
+            }
         }
         Ok(Self {
             parts,
@@ -302,6 +308,13 @@ impl Template {
             .strip_prefix(&self.left)
             .and_then(|s| s.strip_suffix(&self.right))
             .unwrap_or(name);
+        let expanded;
+        let value = if limit > 0 {
+            expanded = finite_value(value, &format!("{}{key}{}", self.left, self.right))?;
+            &expanded
+        } else {
+            value
+        };
         let mut edits = Vec::new();
         let mut total: usize = self.parts.values().map(Vec::len).sum();
         for n in &self.stories {
@@ -567,4 +580,70 @@ impl Template {
         self.parts = next.parts;
         Ok(())
     }
+}
+
+impl Template {
+    /// Apply a trusted transformer to each story atomically. Capture stylesheet and parameters
+    /// in the closure. Disable external resources and extensions in the application's engine.
+    pub fn transform_stories(
+        &mut self,
+        mut transform: impl FnMut(&str) -> io::Result<String>,
+    ) -> io::Result<()> {
+        let mut size = self.parts.values().map(Vec::len).sum::<usize>();
+        let mut edits = Vec::new();
+        for name in &self.stories {
+            let src = &self.parts[name];
+            let doc = parse(src)?;
+            let result = transform(doc.input_text())?;
+            if result.len() > ENTRY {
+                return Err(invalid("transformed part limit"));
+            }
+            size = size - src.len() + result.len();
+            if size > MAX {
+                return Err(invalid("transformed archive limit"));
+            }
+            if parse(result.as_bytes())?.root_element().tag_name() != doc.root_element().tag_name() {
+                return Err(invalid("transformed story has a different root"));
+            }
+            edits.push((name.clone(), result.into_bytes()));
+        }
+        self.parts.extend(edits);
+        Ok(())
+    }
+}
+
+fn finite_value(value: &str, marker: &str) -> io::Result<String> {
+    let mut out = String::new();
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
+        if out.len() >= ENTRY {
+            return Err(invalid("finite value limit"));
+        }
+        if c != '\\' && c != '$' {
+            out.push(c);
+            continue;
+        }
+        if c == '\\'
+            && let Some(ch) = chars.next_if(|v| matches!(v, '\\' | '$'))
+        {
+            out.push(ch);
+            continue;
+        }
+        let mut rest = chars.clone();
+        let braced = c == '$' && rest.next_if_eq(&'{').is_some();
+        let Some(first) = rest.next_if(char::is_ascii_digit) else {
+            out.push(c);
+            continue;
+        };
+        let second = rest.next_if(char::is_ascii_digit);
+        if braced && rest.next_if_eq(&'}').is_none() {
+            out.push(c);
+            continue;
+        }
+        chars = rest;
+        if first == '0' && second.unwrap_or('0') == '0' {
+            append(&mut out, marker)?;
+        }
+    }
+    Ok(out)
 }

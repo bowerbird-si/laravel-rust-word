@@ -45,15 +45,6 @@ pub(crate) fn font(x: &mut String, f: &Font) -> io::Result<()> {
         }
         x.push_str("/>")
     }
-    for (k, v) in [
-        ("b", f.bold),
-        ("bCs", f.bold),
-        ("i", f.italic),
-        ("iCs", f.italic),
-        ("strike", f.strike),
-    ] {
-        prop(x, k, v.map(|b| if b { "1" } else { "0" }))?
-    }
     prop(x, "color", f.colour.as_deref())?;
     if let Some(size) = f.size {
         if !(0.5..=819.).contains(&size) {
@@ -63,7 +54,46 @@ pub(crate) fn font(x: &mut String, f: &Font) -> io::Result<()> {
         prop(x, "sz", Some(&n))?;
         prop(x, "szCs", Some(&n))?
     }
-    prop(x, "u", f.underline.as_deref())?;
+    for (k, v) in [
+        ("b", f.bold),
+        ("bCs", f.bold),
+        ("i", f.italic),
+        ("iCs", f.italic),
+        ("strike", f.strike),
+        ("smallCaps", f.small_caps),
+        ("caps", f.all_caps),
+    ] {
+        prop(x, k, v.map(|b| if b { "1" } else { "0" }))?
+    }
+    prop(
+        x,
+        "u",
+        f.underline.as_deref().filter(|v| !v.is_empty() && *v != "none"),
+    )?;
+    if f.hidden {
+        prop(x, "vanish", Some("1"))?;
+    }
+    if f.no_proof {
+        prop(x, "noProof", Some("1"))?;
+    }
+    if f.rtl {
+        x.push_str("<w:rtl/>");
+    }
+    if f.double_strike {
+        prop(x, "dstrike", Some("1"))?;
+    }
+    prop(x, "vertAlign", f.vertical.as_deref())?;
+    prop(x, "highlight", f.highlight.as_deref())?;
+    for (tag, n) in [
+        ("w", i32::from(f.scale)),
+        ("spacing", i32::from(f.spacing)),
+        ("kern", i32::from(f.kerning) * 2),
+        ("position", i32::from(f.position)),
+    ] {
+        if n != 0 {
+            prop(x, tag, Some(&n.to_string()))?;
+        }
+    }
     x.push_str("</w:rPr>");
     Ok(())
 }

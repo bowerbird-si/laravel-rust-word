@@ -126,3 +126,30 @@ fn scoped_block_values() -> Result<(), Box<dyn std::error::Error>> {
     assert!(t.block_xml("group")?.is_none());
     Ok(())
 }
+
+#[test]
+fn repair_at_open() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section()
+        .paragraph()
+        .push("a $", Font::default())
+        .push(
+            "{na",
+            Font {
+                italic: Some(true),
+                ..Font::default()
+            },
+        )
+        .push("me} b", Font::default());
+    let mut t = Template::open(&d.docx()?)?;
+    t.set_rich(
+        "name",
+        "Ridge",
+        Font {
+            bold: Some(true),
+            ..Font::default()
+        },
+    )?;
+    assert!(t.variables()?.is_empty());
+    Ok(())
+}

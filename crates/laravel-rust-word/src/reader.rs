@@ -13,7 +13,20 @@ fn read_font(run: roxmltree::Node<'_, '_>) -> Font {
         .filter(|n| n.tag_name().namespace() == Some(WORDNS))
     {
         let v = p.attribute((WORDNS, "val"));
+        let n = v.and_then(|v| v.parse::<i16>().ok()).unwrap_or_default();
         match p.tag_name().name() {
+            "rtl" => f.rtl = on(v),
+            "vanish" => f.hidden = on(v),
+            "noProof" => f.no_proof = on(v),
+            "position" => f.position = n,
+            "w" => f.scale = n,
+            "spacing" => f.spacing = n,
+            "kern" => f.kerning = n / 2,
+            "dstrike" => f.double_strike = on(v),
+            "smallCaps" => f.small_caps = Some(on(v)),
+            "caps" => f.all_caps = Some(on(v)),
+            "vertAlign" => f.vertical = v.map(str::to_owned),
+            "highlight" => f.highlight = v.map(str::to_owned),
             "rStyle" => f.style = v.map(str::to_owned),
             "rFonts" => f.name = p.attribute((WORDNS, "ascii")).map(str::to_owned),
             "b" => f.bold = Some(on(v)),
@@ -82,7 +95,7 @@ fn layout(s: &mut Section, n: roxmltree::Node<'_, '_>) {
 impl Document {
     /// Read Word2007 paragraphs, e.g. `let doc = Document::from_docx(&bytes)?;`.
     pub fn from_docx(bytes: &[u8]) -> io::Result<Self> {
-        let t = Template::open(bytes)?;
+        let t = Template::open_package(bytes, false)?;
         let mut d = Document::default();
         let xml = parse(&t.parts[&t.stories[0]])?;
         let body = xml
@@ -106,5 +119,39 @@ impl Document {
             d.sections.push(s)
         }
         Ok(d)
+    }
+}
+
+impl Document {
+    /// Extract trimmed default macros from direct body paragraphs, preserving duplicates.
+    pub fn extract_variables(bytes: &[u8]) -> io::Result<Vec<String>> {
+        let t = Template::open_package(bytes, false)?;
+        let doc = parse(&t.parts[&t.stories[0]])?;
+        let body = doc
+            .root_element()
+            .children()
+            .find(|n| n.has_tag_name((WORDNS, "body")))
+            .ok_or_else(|| invalid("missing body"))?;
+        let mut names = Vec::new();
+        for p in body.children().filter(|n| n.has_tag_name((WORDNS, "p"))) {
+            let text: String = p
+                .children()
+                .filter(|n| n.has_tag_name((WORDNS, "r")))
+                .flat_map(|r| r.children())
+                .filter(|n| n.has_tag_name((WORDNS, "t")))
+                .filter_map(|n| n.text())
+                .collect();
+            let mut rest = text.as_str();
+            while let Some((_, after)) = rest.split_once("${") {
+                let Some((name, tail)) = after.split_once('}') else {
+                    break;
+                };
+                if !name.is_empty() && !name.contains(['\n', '\r']) {
+                    names.push(name.trim().to_owned());
+                }
+                rest = tail;
+            }
+        }
+        Ok(names)
     }
 }

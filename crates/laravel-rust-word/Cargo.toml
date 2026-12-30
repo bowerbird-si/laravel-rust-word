@@ -15,6 +15,7 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+tempfile = "3"
 png = "0.18"
 laravel-rust = { version = "0.7", default-features = false, optional = true }
 cfb = "0.12"
