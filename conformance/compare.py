@@ -252,6 +252,21 @@ def prepare(c, file):
                     rec["storyVariant"]=variant
                 else:
                     sec[kind.lower() if variant=="default" else variant+kind]=story(children)
+            elif kind=="Change":
+                ps.append({"runs":[[args[0],{"change":args[1]}]]})
+            elif kind=="CheckBox":
+                ps.append({"format":paragraph(args,3),"form":{"kind":"checkbox","name":args[0],"labelled":True},"runs":[[args[1],args[2] if len(args)>2 else {}]]})
+            elif kind=="FormField":
+                props=n[3] if len(n)>3 else {}
+                ps.append({"form":{"kind":args[0] if args else "textinput","name":"","default":"","value":"","entries":[],**props}})
+            elif kind=="SDT":
+                props=n[3] if len(n)>3 else {}
+                items=props.get("listItems",[])
+                pairs=items.items() if isinstance(items,dict) else enumerate(items)
+                ps.append({"control":{"kind":args[0] if args else "comboBox","alias":props.get("alias",""),"tag":props.get("tag",""),"value":props.get("value",""),"choices":[{"value":str(k),"label":v} for k,v in pairs]}})
+            elif kind=="Ruby":
+                q=args[2] if len(args)>2 else {}
+                ps.append({"ruby":{"base":args[0],"annotation":args[1],"alignment":q.get("alignment",""),"language":q.get("languageId",""),"size":q.get("fontFaceSize",12),"raise":q.get("fontPointsAboveBaseText",22),"baseSize":q.get("fontSizeForBaseText",24)}})
             elif kind == "PreserveText":
                 ps.append({"preserve":args[0]})
             elif kind in ("Image","Watermark") and args[0] in ("tile","bytes") and not inline:
@@ -423,7 +438,7 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             rules = standard_tables(want) + clone_rules + block_rules

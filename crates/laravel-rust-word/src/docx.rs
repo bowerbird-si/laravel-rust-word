@@ -109,6 +109,10 @@ pub(crate) fn paragraphs(
         if x.len() > MAX {
             return Err(invalid("document limit"));
         }
+        if let Some(r) = &p.ruby {
+            r.write(x)?;
+            continue;
+        }
         if !p.preserve.is_empty() {
             crate::preserve::preserve(x, &p.preserve)?;
             continue;
@@ -158,6 +162,12 @@ pub(crate) fn paragraphs(
         if let Some(b) = &p.text_box {
             b.write(x, depth, story)?;
         }
+        if let Some(f) = &p.form {
+            f.write(x)?;
+        }
+        if let Some(c) = &p.control {
+            c.write(x, &mut story.mark_id)?;
+        }
         crate::math::write(x, &p.formula)?;
         if let Some(chart) = &p.chart {
             id += 1;
@@ -171,6 +181,11 @@ pub(crate) fn paragraphs(
             if x.len() > MAX {
                 return Err(invalid("output exceeds 128 MiB"));
             }
+            let rev = r
+                .revision
+                .as_ref()
+                .map(|edit| edit.begin(x, &mut story.mark_id))
+                .transpose()?;
             if let Some(link) = &r.link {
                 story.hyperlink(x, link)?;
             }
@@ -184,11 +199,15 @@ pub(crate) fn paragraphs(
                     font(x, &r.font)?;
                 }
             }
-            x.push_str(r#"<w:t xml:space="preserve">"#);
+            let tag = if rev == Some("del") { "delText" } else { "t" };
+            x.push_str(&format!(r#"<w:{tag} xml:space="preserve">"#));
             literal(x, &r.text)?;
-            x.push_str("</w:t></w:r>");
+            x.push_str(&format!("</w:{tag}></w:r>"));
             if r.link.is_some() {
                 x.push_str("</w:hyperlink>");
+            }
+            if let Some(tag) = rev {
+                x.push_str(&format!("</w:{tag}>"));
             }
         }
         x.push_str("</w:p>")

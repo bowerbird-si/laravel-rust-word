@@ -29,7 +29,9 @@ pub use conversion::{colour, convert, html_rgb};
 mod document;
 pub use document::*;
 
+mod controls;
 mod docx;
+pub use controls::{Control, FormField, Revision, Ruby};
 mod styles;
 pub use styles::{Defaults, Style};
 mod layout;

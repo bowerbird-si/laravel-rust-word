@@ -7,6 +7,17 @@ def standard_tables(expected):
     def visit(node):
         if not isinstance(node, list) or len(node) < 2:
             return
+        if node[0]=="w:sdtPr" and [v[0] for v in node[2:6]]==["w:alias","w:lock","w:id","w:tag"]:
+            node[3],node[5]=node[5],node[3]
+            applied.add("control-property-order")
+        if node[0]=="w:checkBox":
+            if node[1]=={"w:sizeAuto":""} and node[2:3]==[["w:default",{"w:val":"0"}]]:
+                node[1]=[]
+                node.insert(2,["w:sizeAuto",[]])
+                applied.add("checkbox-size-element")
+            if node[2:3]==[["w:sizeAuto",{"w:val":""}]]:
+                node[2][1]=[]
+                applied.add("checkbox-size-boolean")
         if node[0] == "w:tbl" and len(node) > 2 and node[2][:1] == ["w:tblGrid"]:
             if len(node) > 3 and node[3][:1] == ["w:tblPr"]:
                 node[2], node[3] = node[3], node[2]

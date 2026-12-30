@@ -15,6 +15,39 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        form: v["form"].as_object().map(|f| laravel_rust_word::FormField {
+            kind: s(&f["kind"]).into(),
+            name: s(&f["name"]).into(),
+            default: f.get("default").map(s).unwrap_or_default().into(),
+            value: f.get("value").map(s).unwrap_or_default().into(),
+            entries: f
+                .get("entries")
+                .map(a)
+                .unwrap_or_default()
+                .iter()
+                .map(|x| s(x).into())
+                .collect(),
+            labelled: f.get("labelled").and_then(V::as_bool).unwrap_or_default(),
+        }),
+        control: v["control"].as_object().map(|c| laravel_rust_word::Control {
+            kind: s(&c["kind"]).into(),
+            alias: s(&c["alias"]).into(),
+            tag: s(&c["tag"]).into(),
+            value: s(&c["value"]).into(),
+            choices: a(&c["choices"])
+                .iter()
+                .map(|x| (s(&x["value"]).into(), s(&x["label"]).into()))
+                .collect(),
+        }),
+        ruby: v["ruby"].as_object().map(|q| laravel_rust_word::Ruby {
+            base: s(&q["base"]).into(),
+            annotation: s(&q["annotation"]).into(),
+            alignment: s(&q["alignment"]).into(),
+            language: s(&q["language"]).into(),
+            size: q["size"].as_u64().unwrap_or_default() as u16,
+            raise: q["raise"].as_u64().unwrap_or_default() as u16,
+            base_size: q["baseSize"].as_u64().unwrap_or_default() as u16,
+        }),
         style: v["style"].as_str().map(String::from),
         bookmark: s(&v["bookmark"]).into(),
         instruction: v["instruction"].as_object().map(|_| {
@@ -243,6 +276,17 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                     underline: f["underline"].as_str().map(String::from),
                     ..Font::default()
                 };
+            }
+            continue;
+        }
+        if let Some(op) = f["change"].as_str() {
+            p.push(s(&item[0]), Font::default());
+            if let Some(run) = p.runs.last_mut() {
+                run.revision = Some(laravel_rust_word::Revision {
+                    author: "Editor".into(),
+                    date: Some("2000-01-01T00:00:00Z".into()),
+                    deleted: op == "DELETED",
+                });
             }
             continue;
         }
@@ -754,7 +798,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if matches!(e.to_string().as_str(),"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if matches!(e.to_string().as_str(),"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

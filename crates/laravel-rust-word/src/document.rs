@@ -125,6 +125,12 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Legacy form field before the text runs.
+    pub form: Option<crate::FormField>,
+    /// Structured control before the text runs.
+    pub control: Option<crate::Control>,
+    /// Standalone pronunciation paragraph.
+    pub ruby: Option<crate::Ruby>,
     /// Unevaluated Word instruction.
     pub instruction: Option<Box<crate::Instruction>>,
     /// Named bookmark paragraph boundary.
@@ -162,6 +168,7 @@ impl Paragraph {
     /// Append inline text as in addText, e.g. `p.push("Hi", Font::default())`.
     pub fn push(&mut self, text: &str, font: Font) -> &mut Self {
         self.runs.push(Run {
+            revision: None,
             link: None,
             line_break: false,
             text: text.into(),
@@ -173,6 +180,8 @@ impl Paragraph {
 /// Text with character formatting. See `Paragraph::push`.
 #[derive(Debug, Clone)]
 pub struct Run {
+    /// Tracked insertion or deletion.
+    pub revision: Option<crate::Revision>,
     /// Hyperlink destination, when present.
     pub link: Option<crate::Link>,
     /// Render as a soft break.
