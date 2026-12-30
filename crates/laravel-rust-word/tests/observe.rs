@@ -11,10 +11,26 @@ fn s(v: &V) -> &str {
 fn a(v: &V) -> &[V] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
-fn paragraph(v: &V) -> Paragraph {
+fn paragraph(v: &V) -> io::Result<Paragraph> {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        picture: v["tile"].as_str().map(|file| {
+            let f = &v["picture"];
+            let num = |key: &str| f[key].as_f64().unwrap_or_default();
+            let frame = laravel_rust_word::Frame {
+                width: num("width"),
+                height: num("height"),
+                left: num("marginLeft"),
+                top: num("marginTop"),
+                positioning: s(&f["positioning"]).into(),
+                wrap: s(&f["wrappingStyle"]).into(),
+                pixels: false,
+            };
+            let mut pic = laravel_rust_word::Picture::new(&fs::read(file)?, frame)?;
+            pic.watermark = v["watermark"] == true;
+            Ok::<_,io::Error>(pic)
+        }).transpose()?,
         heading: v["heading"].as_u64().map(|n| n as u8),
         page_break: v["pageBreak"] == true,
         text_break: v["textBreak"] == true,
@@ -71,15 +87,15 @@ fn paragraph(v: &V) -> Paragraph {
                 .map(|row| {
                     a(row)
                         .iter()
-                        .map(|c| laravel_rust_word::Cell {
+                        .map(|c| Ok::<_,io::Error>(laravel_rust_word::Cell {
                             width: c["width"].as_u64().unwrap_or_default() as u32,
                             span: c["span"].as_u64().unwrap_or_default() as u16,
                             merge: c["merge"].as_str().filter(|s| !s.is_empty()).map(String::from),
-                            content: a(&c["content"]).iter().map(paragraph).collect(),
-                        })
-                        .collect()
+                            content: a(&c["content"]).iter().map(paragraph).collect::<io::Result<_>>()?,
+                        }))
+                        .collect::<io::Result<Vec<_>>>()
                 })
-                .collect(),
+                .collect::<io::Result<_>>()?,
         })
     }
     for item in a(&v["runs"]) {
@@ -170,7 +186,7 @@ fn paragraph(v: &V) -> Paragraph {
             _ => Atom::Identifier(val(1)),
         })
     }
-    p
+    Ok(p)
 }
 fn counts(t: &Template) -> io::Result<V> {
     Ok(V::Array(
@@ -181,9 +197,9 @@ fn observe(v: &V) -> io::Result<V> {
     let mut d = Document::default();
     for sec in a(&v["sections"]) {
         let p = d.section();
-        p.paragraphs = a(&sec["body"]).iter().map(paragraph).collect();
-        p.header = a(&sec["header"]).iter().map(paragraph).collect();
-        p.footer = a(&sec["footer"]).iter().map(paragraph).collect();
+        p.paragraphs = a(&sec["body"]).iter().map(paragraph).collect::<io::Result<_>>()?;
+        p.header = a(&sec["header"]).iter().map(paragraph).collect::<io::Result<_>>()?;
+        p.footer = a(&sec["footer"]).iter().map(paragraph).collect::<io::Result<_>>()?;
         let page = &sec["page"];
         if let Some(name) = page["paperSize"].as_str() {
             p.page.paper(name)?;

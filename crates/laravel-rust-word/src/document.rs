@@ -92,6 +92,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Picture in the current story.
+    pub picture: Option<crate::Picture>,
     /// Heading depth or zero for document title.
     pub heading: Option<u8>,
     /// Simple Word field.

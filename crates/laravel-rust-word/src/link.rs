@@ -47,6 +47,7 @@ impl Link {
 }
 #[derive(Default)]
 pub(crate) struct Story {
+    pub media: crate::picture::Media,
     pub bookmark: usize,
     pub rels: String,
     count: usize,

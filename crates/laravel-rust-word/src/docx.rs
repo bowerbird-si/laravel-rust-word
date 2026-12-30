@@ -120,13 +120,18 @@ pub(crate) fn paragraphs(
         if x.len() > MAX {
             return Err(invalid("output exceeds 128 MiB"));
         }
-        if !p.formula.is_empty() && p.style.is_none() {
+        if p.picture.as_ref().is_some_and(|p| p.watermark) {
+            x.push_str("<w:p>");
+        } else if !p.formula.is_empty() && p.style.is_none() {
             x.push_str("<w:p><w:r><w:rPr/></w:r>");
         } else {
             x.push_str("<w:p><w:pPr>");
             prop(x, "pStyle", p.style.as_deref())?;
             p.format.write(x)?;
             x.push_str("</w:pPr>");
+        }
+        if let Some(picture) = &p.picture {
+            story.picture(x, picture)?;
         }
         crate::math::write(x, &p.formula)?;
         if let Some(chart) = &p.chart {
@@ -260,7 +265,9 @@ impl Document {
                     return Err(invalid("chart in running story"));
                 }
                 let mut running = crate::link::Story::default();
+                running.media = std::mem::take(&mut story.media);
                 paragraphs(&mut x, ps, 0, 0, &mut running)?;
+                story.media = running.media;
                 if !running.rels.is_empty() {
                     total += running.rels.len();
                     parts.insert(
@@ -316,6 +323,7 @@ impl Document {
             "word/document.xml".into(),
             (body + "</w:body></w:document>").into_bytes(),
         );
+        story.media.finish(&mut parts, &mut types, total)?;
         parts.insert("[Content_Types].xml".into(), (types + "</Types>").into_bytes());
         parts.insert(
             "word/_rels/document.xml.rels".into(),

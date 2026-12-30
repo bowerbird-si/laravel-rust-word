@@ -30,6 +30,8 @@ mod document;
 pub use document::*;
 
 mod docx;
+mod picture;
+pub use picture::{Frame, Picture};
 mod parts;
 mod template;
 pub use template::Template;
