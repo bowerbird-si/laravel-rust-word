@@ -311,7 +311,7 @@ impl Import<'_, '_> {
             if at.is_none() {
                 ensure(s, at).plain_text = true;
             }
-            ensure(s, at).push(&text.text, f);
+            ensure(s, at).push(&crate::reader::clean_text(text.text.to_string()), f);
             return Ok(());
         }
         let mut block = false;
@@ -483,7 +483,7 @@ impl Import<'_, '_> {
                     };
                     html_style(None, &mut f, &css);
                     let p = ensure(s, at);
-                    p.push(&collect(n), f);
+                    p.push(&crate::reader::clean_text(collect(n)), f);
                     if l.destination().is_ok()
                         && let Some(r) = p.runs.last_mut()
                     {

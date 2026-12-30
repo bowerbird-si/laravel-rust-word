@@ -82,7 +82,10 @@ impl Reader {
                 .last_mut()
                 .and_then(|s| s.paragraphs.last_mut())
                 .ok_or_else(|| invalid("missing RTF paragraph"))?;
-            p.push(&String::from_utf16_lossy(&self.units), self.state.font.clone());
+            p.push(
+                &crate::reader::clean_text(String::from_utf16_lossy(&self.units)),
+                self.state.font.clone(),
+            );
             self.nodes += 1;
             self.units.clear()
         }

@@ -1,5 +1,10 @@
 use crate::{Document, Font, Paragraph, Section, Template, docx::invalid, parts::WORDNS, template::parse};
 use std::io;
+// Clean text decoded from non-XML sources before it enters the model.
+pub(crate) fn clean_text(mut s: String) -> String {
+    s.retain(|c| matches!(c, '\t' | '\n' | '\r') || c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'));
+    s
+}
 const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 fn on(v: Option<&str>) -> bool {
     !matches!(v, Some("0" | "off" | "false"))

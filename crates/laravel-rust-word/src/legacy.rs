@@ -88,16 +88,32 @@ impl Document {
             (4, 12) => 4096,
             _ => return Err(invalid("invalid sector size")),
         };
-        if short(data, 28)? != 0xfffe || short(data, 32)? != 6 || !data.len().is_multiple_of(sector_size) {
+        if short(data, 28)? != 0xfffe || short(data, 32)? != 6 || data.len() < sector_size {
             return Err(invalid("invalid compound header"));
         }
+        let data = &data[..data.len() / sector_size * sector_size];
         let sectors = data.len() / sector_size - 1;
         for offset in [40, 44, 64, 72] {
             if long(data, offset)? > sectors {
                 return Err(invalid("invalid sector count"));
             }
         }
-        let mut file = cfb::CompoundFile::open(Cursor::new(data))?;
+        // Some producers leave garbage in unused FAT slots. Only normalize
+        // slots beyond the physical file in a directly indexed, final FAT.
+        let mut data = std::borrow::Cow::Borrowed(data);
+        let per = sector_size / 4;
+        let count = long(&data, 44)?;
+        if count > 0 && count <= 109 && count == sectors.div_ceil(per) && !sectors.is_multiple_of(per) {
+            let id = long(&data, 76 + 4 * (count - 1))?;
+            if id < sectors {
+                let start = (id + 1) * sector_size;
+                let spare = start + (sectors % per) * 4..start + sector_size;
+                if data[spare.clone()].iter().any(|b| *b != 255) {
+                    data.to_mut()[spare].fill(255);
+                }
+            }
+        }
+        let mut file = cfb::CompoundFile::open(Cursor::new(data.as_ref()))?;
         let mut stream = |name: &str| -> io::Result<Vec<u8>> {
             let f = file.open_stream(name)?;
             if f.len() > data.len() as u64 {
@@ -108,7 +124,10 @@ impl Document {
             Ok(b)
         };
         let word = stream("WordDocument")?;
-        if short(&word, 0)? != 0xa5ec || short(&word, 2)? < 0xc1 {
+        if short(&word, 0)? == 0xa5dc || short(&word, 2)? < 0xc1 {
+            return Err(invalid("Word 6/95 is unsupported"));
+        }
+        if short(&word, 0)? != 0xa5ec {
             return Err(invalid("expected Word 97"));
         }
         let flags = short(&word, 10)?;
@@ -138,6 +157,8 @@ impl Document {
         let s = d.section();
         let mut line = Vec::new();
         let mut weight = false;
+        let mut fields = Vec::new();
+        let mut hidden = 0usize;
         let mut nodes = 0;
         for i in 0..n {
             let a = long(pieces, i * 4)?;
@@ -154,6 +175,9 @@ impl Document {
             let offset = if compressed { (fc & 0x3fffffff) / 2 } else { fc };
             let raw = bytes(&word, offset, (b - a) * width)?;
             for (j, chunk) in raw.chunks_exact(width).enumerate() {
+                if nodes >= 1_000_000 {
+                    return Err(crate::limits::limit("DOC nodes", 1_000_000));
+                }
                 let pos = offset + j * width;
                 let unit = if compressed {
                     let (text, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(chunk);
@@ -161,17 +185,45 @@ impl Document {
                 } else {
                     short(chunk, 0)?
                 };
-                let is_bold = bold
-                    .get(bold.partition_point(|r| r.1 <= pos))
-                    .is_some_and(|r| r.0 <= pos);
                 if i == 0 && j == 0 {
                     s.paragraph();
                 }
-                if unit == 13 || is_bold != weight {
+                // MS-DOC 2.4.1. Field instructions may cross pieces or contain fields.
+                let unit = match unit {
+                    19 => {
+                        fields.push(true);
+                        hidden += 1;
+                        continue;
+                    }
+                    20 | 21 => {
+                        if let Some(instruction) = fields.last_mut() {
+                            if *instruction {
+                                hidden -= 1;
+                                *instruction = false;
+                            }
+                            if unit == 21 {
+                                fields.pop();
+                            }
+                        }
+                        continue;
+                    }
+                    7 | 14 => 13,
+                    30 => 0x2011,
+                    31 => 0xad,
+                    _ => unit,
+                };
+                if hidden != 0 {
+                    continue;
+                }
+                let is_bold = bold
+                    .get(bold.partition_point(|r| r.1 <= pos))
+                    .is_some_and(|r| r.0 <= pos);
+
+                if matches!(unit, 11..=13) || is_bold != weight {
                     if !line.is_empty() {
                         let p = s.paragraphs.last_mut().ok_or_else(|| invalid("paragraph"))?;
                         p.push(
-                            &String::from_utf16(&line).map_err(|_| invalid("DOC unicode"))?,
+                            &crate::reader::clean_text(String::from_utf16_lossy(&line)),
                             Font {
                                 bold: weight.then_some(true),
                                 ..Font::default()
@@ -181,7 +233,19 @@ impl Document {
                         nodes += 1
                     }
                     weight = is_bold;
-                    if unit == 13 {
+                    if unit == 11 {
+                        s.paragraphs
+                            .last_mut()
+                            .ok_or_else(|| invalid("paragraph"))?
+                            .line_break();
+                        nodes += 1;
+                        continue;
+                    }
+                    if unit == 12 {
+                        s.page_break();
+                        nodes += 1;
+                    }
+                    if unit == 13 || unit == 12 {
                         if a + j + 1 < end {
                             s.paragraph();
                             nodes += 1
@@ -189,15 +253,13 @@ impl Document {
                         continue;
                     }
                 }
-                if nodes > 1_000_000 {
-                    return Err(invalid("DOC node limit"));
-                }
+
                 line.push(unit)
             }
         }
         if !line.is_empty() {
             s.paragraphs.last_mut().ok_or_else(|| invalid("paragraph"))?.push(
-                &String::from_utf16(&line).map_err(|_| invalid("DOC unicode"))?,
+                &crate::reader::clean_text(String::from_utf16_lossy(&line)),
                 Font {
                     bold: weight.then_some(true),
                     ..Font::default()
