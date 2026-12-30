@@ -33,7 +33,7 @@ impl Paragraph {
 }
 impl Link {
     pub(crate) fn destination(&self) -> io::Result<String> {
-        if self.target.is_empty() || self.target.contains(['\n', '\r', '\t', '\\', '\0']) {
+        if self.target.is_empty() || self.target.contains(['"', '\n', '\r', '\t', '\\', '\0']) {
             return Err(invalid("invalid link"));
         }
         if self.target == "#" {
@@ -42,6 +42,12 @@ impl Link {
         if self.internal {
             return Ok(format!("#{}", self.target));
         }
+        if let Some((scheme, rest)) = self.target.split_once(':')
+            && !rest.is_empty()
+            && (scheme.eq_ignore_ascii_case("mailto") || scheme.eq_ignore_ascii_case("tel"))
+        {
+            return Ok(self.target.clone());
+        }
         if let Some((scheme, rest)) = self.target.split_once("://")
             && (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
             && !rest.is_empty()
@@ -49,7 +55,7 @@ impl Link {
         {
             return Ok(self.target.clone());
         }
-        Err(invalid("expected HTTP or HTTPS link"))
+        Err(invalid("unsupported link"))
     }
 }
 #[derive(Default)]

@@ -2,7 +2,6 @@ use crate::docx::literal;
 use std::io;
 
 pub(crate) fn preserve(x: &mut String, mut text: &str) -> io::Result<()> {
-    x.push_str("<w:p>");
     while !text.is_empty() {
         let field = text
             .split_once('{')
@@ -19,7 +18,6 @@ pub(crate) fn preserve(x: &mut String, mut text: &str) -> io::Result<()> {
         x.push_str(r#"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
         text = after;
     }
-    x.push_str("</w:p>");
     Ok(())
 }
 impl crate::Section {

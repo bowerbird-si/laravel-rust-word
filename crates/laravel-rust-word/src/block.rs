@@ -76,7 +76,7 @@ impl Paragraph {
                 Field::Filename => "FILENAME",
             };
             x.push_str(&format!(r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {kind} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#));
-        } else if let Some(depth) = self.heading {
+        } else if let Some(depth) = self.heading.filter(|_| self.style.is_none()) {
             x.push_str("<w:p>");
             if let Some(name) = titles.get(&depth) {
                 x.push_str("<w:pPr>");

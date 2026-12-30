@@ -5,6 +5,13 @@ pub(crate) fn clean_text(mut s: String) -> String {
     s.retain(|c| matches!(c, '\t' | '\n' | '\r') || c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'));
     s
 }
+pub(crate) fn optional_picture(raw: &[u8]) -> io::Result<Option<Picture>> {
+    match Picture::new(raw, Frame::default()) {
+        Ok(p) => Ok(Some(p)),
+        Err(e) if e.get_ref().is_some_and(|e| e.is::<crate::LimitError>()) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
 const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 fn on(v: Option<&str>) -> bool {
     !matches!(v, Some("0" | "off" | "false"))
@@ -40,7 +47,7 @@ fn read_font(run: roxmltree::Node<'_, '_>) -> Font {
             "strike" => f.strike = Some(on(v)),
             "sz" => f.size = v.and_then(|s| s.parse::<u16>().ok()).map(|n| f64::from(n) / 2.),
             "color" => f.colour = v.map(str::to_owned),
-            "u" => f.underline = v.map(str::to_owned),
+            "u" => f.underline = v.filter(|s| !s.is_empty() && *s != "none").map(str::to_owned),
             _ => {}
         }
     }
@@ -132,6 +139,37 @@ pub struct ReadOptions {
     pub skip_images: bool,
     /// Byte and entry limits.
     pub limits: crate::PackageLimits,
+}
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+// Transparent controls can enclose blocks, rows, cells, or individual runs.
+fn children<'a, 'b>(n: Node<'a, 'b>) -> Vec<Node<'a, 'b>> {
+    let mut out = Vec::new();
+    for c in n.children().filter(Node::is_element) {
+        if c.has_tag_name((MC, "AlternateContent")) {
+            if let Some(branch) = c
+                .children()
+                .find(|x| x.has_tag_name((MC, "Choice")))
+                .or_else(|| c.children().find(|x| x.has_tag_name((MC, "Fallback"))))
+            {
+                out.extend(children(branch));
+            }
+        } else if c.tag_name().namespace() == Some(WORDNS)
+            && matches!(c.tag_name().name(), "sdt" | "sdtContent" | "customXml")
+        {
+            out.extend(children(c));
+        } else if !c.has_tag_name((WORDNS, "sdtPr")) {
+            out.push(c);
+        }
+    }
+    out
+}
+fn collect<'a, 'b>(n: Node<'a, 'b>, stop: &[&str], out: &mut Vec<Node<'a, 'b>>) {
+    for c in children(n) {
+        out.push(c);
+        if c.tag_name().namespace() != Some(WORDNS) || !stop.contains(&c.tag_name().name()) {
+            collect(c, stop, out);
+        }
+    }
 }
 fn child<'a, 'b>(n: Node<'a, 'b>, k: &str) -> Option<Node<'a, 'b>> {
     n.children().find(|c| c.has_tag_name((WORDNS, k)))
@@ -236,6 +274,9 @@ impl<'a> Input<'a> {
                 "comments" => "comment",
                 _ => continue,
             };
+            if !self.t.parts.contains_key(&rel.target) {
+                continue;
+            }
             let (doc, links) = self.part(&rel.target)?;
             for n in doc
                 .root_element()
@@ -266,8 +307,8 @@ impl<'a> Input<'a> {
     }
     fn blocks(&mut self, root: Node<'_, '_>, refs: &Refs) -> io::Result<Vec<Paragraph>> {
         let mut out = Vec::new();
-        for n in root
-            .children()
+        for n in children(root)
+            .into_iter()
             .filter(|n| n.tag_name().namespace() == Some(WORDNS))
         {
             self.block(n, refs, &mut out)?;
@@ -277,8 +318,24 @@ impl<'a> Input<'a> {
     fn block(&mut self, n: Node<'_, '_>, refs: &Refs, out: &mut Vec<Paragraph>) -> io::Result<()> {
         match n.tag_name().name() {
             "p" => {
-                let p = self.paragraph(n, refs, true)?;
+                let mut p = self.paragraph(n, refs, true)?;
+                if !p.runs.is_empty() {
+                    if std::mem::take(&mut p.page_break) {
+                        out.push(Paragraph {
+                            page_break: true,
+                            ..Default::default()
+                        });
+                    }
+                    if p.text_box.is_some() {
+                        out.push(Paragraph {
+                            text_box: p.text_box.take(),
+                            ..Default::default()
+                        });
+                    }
+                }
                 if !p.runs.is_empty()
+                    || p.text_box.is_some()
+                    || p.picture.is_some()
                     || child(n, "bookmarkStart").is_none()
                         && child(n, "pPr").and_then(|pr| child(pr, "sectPr")).is_none()
                 {
@@ -287,9 +344,12 @@ impl<'a> Input<'a> {
             }
             "tbl" => {
                 let mut table = Table::default();
-                for tr in n.children().filter(|v| v.has_tag_name((WORDNS, "tr"))) {
+                for tr in children(n).into_iter().filter(|v| v.has_tag_name((WORDNS, "tr"))) {
                     let mut cells = Vec::new();
-                    for tc in tr.children().filter(|v| v.has_tag_name((WORDNS, "tc"))) {
+                    for tc in children(tr)
+                        .into_iter()
+                        .filter(|v| v.has_tag_name((WORDNS, "tc")))
+                    {
                         let prop = |key: &str| child(tc, "tcPr").and_then(|p| child(p, key));
                         cells.push(Cell {
                             width: prop("tcW")
@@ -311,7 +371,7 @@ impl<'a> Input<'a> {
                     ..Default::default()
                 });
             }
-            "sdt" | "sdtContent" | "customXml" | "ins" | "del" => out.extend(self.blocks(n, refs)?),
+            "ins" | "del" => out.extend(self.blocks(n, refs)?),
             _ => {}
         }
         Ok(())
@@ -323,14 +383,9 @@ impl<'a> Input<'a> {
         }
         let mut starts = HashMap::new();
         let mut field = String::new();
-        for item in n.descendants().filter(|v| v.is_element()) {
-            if item.ancestors().skip(1).take_while(|v| *v != n).any(|v| {
-                v.has_tag_name((WORDNS, "p"))
-                    || v.has_tag_name((WORDNS, "ruby"))
-                    || v.has_tag_name((WORDNS, "txbxContent"))
-            }) {
-                continue;
-            }
+        let mut items = Vec::new();
+        collect(n, &["r", "p", "ruby", "txbxContent", "pPr"], &mut items);
+        for item in items {
             if allow_notes && item.has_tag_name((WORDNS, "commentRangeStart")) {
                 starts.insert(value(item, "id"), p.runs.len());
                 continue;
@@ -369,8 +424,8 @@ impl<'a> Input<'a> {
             let rev = item
                 .ancestors()
                 .find(|v| matches!(v.tag_name().name(), "ins" | "del"));
-            for c in item
-                .children()
+            for c in children(item)
+                .into_iter()
                 .filter(|v| v.tag_name().namespace() == Some(WORDNS))
             {
                 let text = match c.tag_name().name() {
@@ -405,10 +460,9 @@ impl<'a> Input<'a> {
                     }
                     "footnoteReference" | "endnoteReference" if allow_notes => {
                         let kind = c.tag_name().name().trim_end_matches("Reference");
-                        let runs = self
-                            .notes
-                            .remove(&(kind.into(), value(c, "id").into()))
-                            .ok_or_else(|| invalid("missing note"))?;
+                        let Some(runs) = self.notes.remove(&(kind.into(), value(c, "id").into())) else {
+                            continue;
+                        };
                         p.push("", Font::default());
                         if let Some(r) = p.runs.last_mut() {
                             r.note = Some(Box::new(Note {
@@ -420,16 +474,25 @@ impl<'a> Input<'a> {
                         continue;
                     }
                     "pict" | "drawing" => {
-                        if let Some(b) = c.descendants().find(|v| v.has_tag_name((WORDNS, "txbxContent"))) {
-                            p.text_box = Some(Box::new(TextBox {
-                                frame: Frame {
-                                    width: 140.,
-                                    height: 90.,
+                        let mut inner = Vec::new();
+                        collect(c, &["txbxContent"], &mut inner);
+                        let mut found = false;
+                        for b in inner.iter().filter(|v| v.has_tag_name((WORDNS, "txbxContent"))) {
+                            found = true;
+                            let bx = p.text_box.get_or_insert_with(|| {
+                                Box::new(TextBox {
+                                    frame: Frame {
+                                        width: 140.,
+                                        height: 90.,
+                                        ..Default::default()
+                                    },
+                                    content: Vec::new(),
                                     ..Default::default()
-                                },
-                                content: self.blocks(b, refs)?,
-                                ..Default::default()
-                            }));
+                                })
+                            });
+                            bx.content.extend(self.blocks(*b, refs)?);
+                        }
+                        if found {
                             continue;
                         }
                         if self.skip {
@@ -446,13 +509,14 @@ impl<'a> Input<'a> {
                             .and_then(|id| refs.get(id))
                             .filter(|r| !r.external && r.kind == "image")
                         {
-                            let raw = self
-                                .t
-                                .parts
-                                .get(&rel.target)
-                                .ok_or_else(|| invalid("missing image"))?;
+                            let Some(raw) = self.t.parts.get(&rel.target) else {
+                                continue;
+                            };
                             self.charge(raw.len())?;
-                            let mut pic = Picture::new(raw, Frame::default())?;
+                            let Some(mut pic) = optional_picture(raw)? else {
+                                p.skipped_image = true;
+                                continue;
+                            };
                             pic.alt = c
                                 .descendants()
                                 .find_map(|el| match el.tag_name().name() {
@@ -489,6 +553,7 @@ impl<'a> Input<'a> {
                             });
                         }
                     }
+                    r.link = r.link.take().filter(|l| l.destination().is_ok());
                     if let Some(v) = rev {
                         self.charge(value(v, "author").len() + value(v, "date").len())?;
                         r.revision = Some(Revision {
@@ -574,11 +639,14 @@ impl ReadOptions {
             notes: HashMap::new(),
         };
         let (doc, refs) = source.part(&t.stories[0])?;
-        let body = child(doc.root_element(), "body").ok_or_else(|| invalid("missing body"))?;
+        child(doc.root_element(), "body").ok_or_else(|| invalid("missing body"))?;
         source.auxiliary(&refs)?;
         let mut s = Section::default();
-        for block in body
+        for block in doc
+            .root_element()
             .children()
+            .filter(|v| v.has_tag_name((WORDNS, "body")))
+            .flat_map(children)
             .filter(|v| v.tag_name().namespace() == Some(WORDNS))
         {
             source.block(block, &refs, &mut s.paragraphs)?;
@@ -601,7 +669,10 @@ impl ReadOptions {
                         let (part, rels) = source.part(&rel.target)?;
                         s.set_story(
                             item.tag_name().name() == "footerReference",
-                            value(item, "type"),
+                            match value(item, "type") {
+                                "odd" => "default",
+                                v => v,
+                            },
                             source.blocks(part.root_element(), &rels)?,
                         )?;
                     }

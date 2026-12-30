@@ -15,6 +15,16 @@ pub struct Note {
     /// Optional paragraph style.
     pub style: Option<String>,
 }
+impl Note {
+    // The DOCX writer supplies its own space after the reference mark.
+    pub(crate) fn content(&self) -> &[Run] {
+        if self.runs.first().is_some_and(|r| r.text == " ") {
+            &self.runs[1..]
+        } else {
+            &self.runs
+        }
+    }
+}
 /// Comment on a range of runs.
 #[derive(Clone, Debug, Default)]
 pub struct Comment {
@@ -169,7 +179,8 @@ impl Story {
                     y.push_str("</w:pPr>");
                 }
                 y.push_str(&format!(r#"<w:r><w:rPr><w:rStyle w:val="{style}Reference"/></w:rPr><w:{kind}Ref/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#));
-                part.story.runs(y, &n.runs)?;
+
+                part.story.runs(y, n.content())?;
                 y.push_str(&format!("</w:p></w:{kind}>"));
             } else {
                 crate::docx::run(x, r, self)?;

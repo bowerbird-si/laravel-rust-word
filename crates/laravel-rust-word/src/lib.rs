@@ -68,6 +68,8 @@ mod export;
 mod html;
 pub use export::HtmlOptions;
 pub use html::{HtmlImport, HtmlResolver};
+#[cfg(test)]
+mod compatibility_tests;
 mod reader;
 pub use reader::ReadOptions;
 

@@ -67,7 +67,9 @@ impl Document {
         }
         for (i, n) in notes.into_iter().enumerate() {
             x.push_str(&format!(r#"<p id="note-{}">"#, i + 1));
-            inline(&mut x, &n.runs, None)?;
+            // The DOCX note separator is already implicit in the HTML paragraph.
+
+            inline(&mut x, n.content(), None)?;
             x.push_str("</p>");
         }
         x.push_str("</body></html>");

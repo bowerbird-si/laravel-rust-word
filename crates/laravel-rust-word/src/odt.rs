@@ -106,7 +106,7 @@ impl Document {
         Ok(d)
     }
 }
-use crate::{Atom, Cell, Field, Link, ListItem, Note, Paragraph, Picture, Section, Table, docx::Parts};
+use crate::{Atom, Cell, Field, Link, ListItem, Note, Paragraph, Section, Table, docx::Parts};
 use roxmltree::Node;
 const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
@@ -267,7 +267,7 @@ impl OdReader<'_> {
                         internal: v.starts_with('#'),
                         target: v.strip_prefix('#').unwrap_or(v).into(),
                     };
-                    target = Some(&link);
+                    target = link.destination().is_ok().then_some(&link);
                     if !n.has_children() {
                         return self.push(p, f, target, "");
                     }
@@ -300,7 +300,7 @@ impl OdReader<'_> {
                 && let Some(b) = self.parts.get(key)
             {
                 self.charge(b.len())?;
-                p.picture = Some(Picture::new(b, Default::default())?);
+                p.picture = crate::reader::optional_picture(b)?;
             }
             if n.has_tag_name((DRAW, "object"))
                 && let Some(b) = self.parts.get(&format!("{key}/content.xml"))

@@ -167,19 +167,39 @@ impl Template {
             if !seen.insert(name) {
                 return Err(invalid("duplicate override"));
             }
-            match n
-                .attribute("ContentType")
-                .and_then(|s| s.strip_prefix(CONTENTTYPE))
-            {
-                Some("document.main+xml") => {
+            let mime = n.attribute("ContentType").unwrap_or_default();
+            let kind = match mime {
+                "application/vnd.ms-word.document.macroEnabled.main+xml"
+                | "application/vnd.ms-word.template.macroEnabledTemplate.main+xml" => "document.main+xml",
+                _ => mime.strip_prefix(CONTENTTYPE).unwrap_or_default(),
+            };
+            match kind {
+                "document.main+xml" | "template.main+xml" => {
                     if main.replace(name.to_owned()).is_some() {
                         return Err(invalid("ambiguous document"));
                     }
                 }
-                Some("header+xml") => headers.push(name.to_owned()),
-                Some("footer+xml") => footers.push(name.to_owned()),
+                "header+xml" => headers.push(name.to_owned()),
+                "footer+xml" => footers.push(name.to_owned()),
                 _ => {}
             }
+        }
+        let default_main = types.descendants().any(|n| {
+            n.has_tag_name((
+                "http://schemas.openxmlformats.org/package/2006/content-types",
+                "Default",
+            )) && n.attribute("Extension") == Some("xml")
+                && n.attribute("ContentType")
+                    == Some(
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+                    )
+        });
+        if main.is_none()
+            && default_main
+            && !seen.contains("word/document.xml")
+            && parts.contains_key("word/document.xml")
+        {
+            main = Some("word/document.xml".into());
         }
         let mut stories = vec![main.ok_or_else(|| invalid("missing document"))?];
         headers.sort();
