@@ -242,6 +242,8 @@ def prepare(c, file):
         ps = []
         for n in nodes:
             kind, args, children = (n + [[], []])[:3]
+            if inline and kind in ("Header","Footer") and not children:
+                continue
             if inline and kind in ("Table","TextRun","PageBreak","Header","Footer","TOC"):
                 # The typed inline API has no representation for block children.
                 rec["invalidPlacement"]=kind
@@ -290,6 +292,8 @@ def prepare(c, file):
                 ps.append({"ruby":{"base":args[0],"annotation":args[1],"alignment":q.get("alignment",""),"language":q.get("languageId",""),"size":q.get("fontFaceSize",12),"raise":q.get("fontPointsAboveBaseText",22),"baseSize":q.get("fontSizeForBaseText",24)}})
             elif kind == "PreserveText":
                 ps.append({"preserve":args[0]})
+            elif kind=="Image" and args[0]=="missing":
+                rec["missingPicture"]=True
             elif kind in ("Image","Watermark") and args[0] in ("tile","bytes") and not inline:
                 frame = args[1] if len(args)>1 else {}
                 ps.append({"format": {"alignment":frame.get("alignment","")}, "picture":frame,
@@ -437,7 +441,7 @@ def prepare(c, file):
         rec["editing"]=c["protection"].get("editing")
         if set(c["protection"])-{"editing"}:
             unsupported.add("protection.verifier")
-    unsupported.update(set(c) - {"note","defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
+    unsupported.update(set(c) - {"writer","note","defaults","helper","settings","proof","view","compat","lang","protection","info","custom","inspect","register","parts", "styles", "reverse", "body", "nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract", "check"})
     return rec, sorted(unsupported)
 
 

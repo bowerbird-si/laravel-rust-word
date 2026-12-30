@@ -480,6 +480,9 @@ fn counts(t: &Template) -> io::Result<V> {
     ))
 }
 fn observe(v: &V) -> io::Result<V> {
+    if v["missingPicture"] == true && laravel_rust_word::Picture::new(&[], Default::default()).is_err() {
+        return Ok(json!({"error":"InvalidImageException"}));
+    }
     if v["helper"].is_array() {
         let h = &v["helper"];
         let args = &h[2];
@@ -840,23 +843,24 @@ fn observe(v: &V) -> io::Result<V> {
         meta["after"] = counts(&t)?;
         t.save()?
     } else {
-        match s(&v["format"]) {
-            "ODText" => d.odt()?,
-            "HTML" => d.html()?.into_bytes(),
-            "RTF" => d.rtf()?.into_bytes(),
-            _ => d.docx()?,
-        }
+        let writer = laravel_rust_word::Writer {
+            format: s(&v["format"]).parse()?,
+            use_disk_caching: v["writer"]["useDiskCaching"] == true,
+            directory: None,
+        };
+        let mut bytes = Vec::new();
+        writer.write(&d, &mut bytes)?;
+        bytes
     };
     if v["extract"] == true {
         return Ok(json!({"extract":Document::extract_variables(&data)?}));
     }
     if !s(&v["read"]).is_empty() {
-        let doc = match s(&v["read"]) {
-            "MsDoc" => Document::from_doc(&data)?,
-            "RTF" => Document::from_rtf(&data)?,
-            "HTML" => Document::from_html(&String::from_utf8_lossy(&data))?,
-            "ODText" => Document::from_odt(&data)?,
-            _ => Document::from_docx(&data)?,
+        let Ok(doc) = s(&v["read"])
+            .parse::<laravel_rust_word::Format>()?
+            .read(data.as_slice())
+        else {
+            return Ok(json!({"error":"Exception"}));
         };
         if v["inspect"].is_array() {
             let zoom = if v["read"] == "Word2007" {
@@ -891,7 +895,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

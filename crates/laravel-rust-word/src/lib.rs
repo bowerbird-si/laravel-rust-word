@@ -31,6 +31,8 @@ pub use document::*;
 
 mod controls;
 mod docx;
+mod factory;
+pub use factory::{Format, Writer};
 mod drawing;
 pub use drawing::{Object, Outline, Shape};
 mod toc;

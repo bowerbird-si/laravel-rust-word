@@ -23,7 +23,7 @@ pub struct Instruction {
     pub options: Vec<String>,
 }
 impl Instruction {
-    fn code(&self) -> io::Result<String> {
+    pub(crate) fn code(&self) -> io::Result<String> {
         let k = self.kind.as_str();
         let mut parts = vec![self.kind.clone()];
         let quote = |s: &str| format!("\"{}\"", s.replace('"', r#"\""#));
