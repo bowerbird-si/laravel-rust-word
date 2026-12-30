@@ -194,3 +194,21 @@ impl Template {
         Ok(())
     }
 }
+
+impl Template {
+    /// Replace the closest matching Word ancestor with trusted application XML.
+    /// Use an empty ancestor for a paragraph or a local name such as "r" or "tr".
+    pub fn replace_xml_block(&mut self, name: &str, ancestor: &str, trusted_xml: &str) -> io::Result<()> {
+        let ancestor = if ancestor.is_empty() { "p" } else { ancestor };
+        let doc = parse(&self.parts[&self.stories[0]])?;
+        let marker = format!("{}{name}{}", self.left, self.right);
+        if let Some(n) = doc
+            .descendants()
+            .find(|n| n.has_tag_name((WORDNS, "t")) && n.text().is_some_and(|s| s.contains(&marker)))
+            && let Some(target) = n.ancestors().find(|n| n.has_tag_name((WORDNS, ancestor)))
+        {
+            return self.patch_main(target.range(), trusted_xml);
+        }
+        Ok(())
+    }
+}

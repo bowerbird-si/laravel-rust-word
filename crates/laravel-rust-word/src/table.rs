@@ -41,6 +41,9 @@ impl Table {
             return Err(invalid("table depth"));
         }
         x.push_str("<w:tbl>");
+        if self.border.is_none() {
+            x.push_str("<w:tblPr/>");
+        }
         if let Some(size) = self.border {
             x.push_str("<w:tblPr><w:tblBorders>");
             for edge in ["top", "left", "bottom", "right", "insideH", "insideV"] {

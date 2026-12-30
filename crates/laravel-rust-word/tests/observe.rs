@@ -223,6 +223,8 @@ fn observe(v: &V) -> io::Result<V> {
                         t.clone_block(key, op[2].as_u64().unwrap_or(1) as usize, op[4] == true)?
                     }
                 }
+                "replaceXmlBlock" => t.replace_xml_block(key, s(&op[3]), s(&op[2]))?,
+                "replaceBlock" => t.replace_block_xml(key, s(&op[2]))?,
                 "deleteBlock" => t.clone_block(key, 0, false)?,
                 _ => return Ok(json!({"unsupported":true})),
             }

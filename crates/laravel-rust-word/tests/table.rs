@@ -16,3 +16,17 @@ fn rows() -> std::io::Result<()> {
     assert_eq!(t.variables()?.len(), 4);
     Ok(())
 }
+
+#[test]
+fn required_table_properties() -> std::io::Result<()> {
+    use std::io::{Cursor, Read};
+    let mut d = Document::default();
+    let mut table = Table::default();
+    table.rows.push(vec![Cell::text(1200, "a")]);
+    d.section().paragraph().table = Some(table);
+    let mut archive = zip::ZipArchive::new(Cursor::new(d.docx()?))?;
+    let mut body = String::new();
+    archive.by_name("word/document.xml")?.read_to_string(&mut body)?;
+    assert!(body.contains("<w:tblPr/><w:tblGrid>"));
+    Ok(())
+}

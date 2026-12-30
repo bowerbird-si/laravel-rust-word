@@ -24,3 +24,15 @@ fn finite_and_transform() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(t.variables()?, vec![("x".into(), 3)]);
     Ok(())
 }
+
+#[test]
+fn replace_xml_block() -> std::io::Result<()> {
+    let mut d = Document::default();
+    d.section().text("old ${x}");
+    let mut t = Template::open(&d.docx()?)?;
+    assert!(t.replace_xml_block("x", "p", "<w:p>").is_err());
+    t.replace_xml_block("x", "", "<w:p><w:r><w:t>Cloud</w:t></w:r></w:p>")?;
+    let doc = Document::from_docx(&t.save()?)?;
+    assert_eq!(doc.sections[0].paragraphs[0].runs[0].text, "Cloud");
+    Ok(())
+}
