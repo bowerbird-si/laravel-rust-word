@@ -92,6 +92,14 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Heading depth or zero for document title.
+    pub heading: Option<u8>,
+    /// Simple Word field.
+    pub field: Option<crate::Field>,
+    /// A page break paragraph.
+    pub page_break: bool,
+    /// An empty break paragraph.
+    pub text_break: bool,
     /// Direct paragraph properties.
     pub format: crate::ParagraphFormat,
     /// Optional table block preceding the paragraph content.
@@ -109,6 +117,8 @@ impl Paragraph {
     /// Append inline text as in addText, e.g. `p.push("Hi", Font::default())`.
     pub fn push(&mut self, text: &str, font: Font) -> &mut Self {
         self.runs.push(Run {
+            link: None,
+            line_break: false,
             text: text.into(),
             font,
         });
@@ -118,6 +128,10 @@ impl Paragraph {
 /// Text with character formatting. See `Paragraph::push`.
 #[derive(Debug, Clone)]
 pub struct Run {
+    /// Hyperlink destination, when present.
+    pub link: Option<crate::Link>,
+    /// Render as a soft break.
+    pub line_break: bool,
     /// Literal Unicode content.
     pub text: String,
     /// Character properties.

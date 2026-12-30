@@ -66,3 +66,9 @@ mod page;
 
 mod encoding;
 pub use encoding::TextEncoding;
+
+mod block;
+pub use block::Field;
+
+mod link;
+pub use link::Link;

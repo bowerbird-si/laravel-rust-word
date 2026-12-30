@@ -36,7 +36,12 @@ impl Cell {
     }
 }
 impl Table {
-    pub(crate) fn write(&self, x: &mut String, depth: usize) -> io::Result<()> {
+    pub(crate) fn write(
+        &self,
+        x: &mut String,
+        depth: usize,
+        bookmark: &mut crate::link::Story,
+    ) -> io::Result<()> {
         if depth > 30 {
             return Err(invalid("table depth"));
         }
@@ -87,7 +92,7 @@ impl Table {
                 if c.content.iter().any(|p| p.chart.is_some()) {
                     return Err(invalid("nested chart unsupported"));
                 }
-                crate::docx::paragraphs(x, &c.content, 0, depth + 1)?;
+                crate::docx::paragraphs(x, &c.content, 0, depth + 1, bookmark)?;
                 if c.content.last().is_none_or(|p| p.table.is_some()) {
                     x.push_str("<w:p/>")
                 }

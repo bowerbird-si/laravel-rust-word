@@ -1,0 +1,87 @@
+use crate::{
+    Font, Paragraph, Run, Section,
+    docx::{MAX, invalid, literal},
+};
+use std::io;
+/// Simple Word fields. Values are cached, never evaluated by the writer.
+#[derive(Clone, Copy, Debug)]
+pub enum Field {
+    /// Current page.
+    Page,
+    /// Total pages.
+    Pages,
+    /// Document date.
+    Date,
+    /// File name.
+    Filename,
+}
+impl Section {
+    /// Append a heading. Depth zero denotes a document title.
+    pub fn title(&mut self, text: &str, depth: u8) -> &mut Paragraph {
+        let p = self.text(text);
+        p.heading = Some(depth);
+        p
+    }
+    /// Insert a simple Word field, e.g. `section.field(Field::Page)`.
+    pub fn field(&mut self, field: Field) {
+        self.paragraph().field = Some(field);
+    }
+    /// Start a new page in the same section.
+    pub fn page_break(&mut self) {
+        self.paragraph().page_break = true;
+    }
+    /// Append a blank paragraph.
+    pub fn text_break(&mut self) {
+        self.paragraph().text_break = true;
+    }
+}
+impl Paragraph {
+    /// Insert a soft break between text runs.
+    pub fn line_break(&mut self) -> &mut Self {
+        self.runs.push(Run {
+            link: None,
+            text: "\n".into(),
+            font: Font::default(),
+            line_break: true,
+        });
+        self
+    }
+    pub(crate) fn block(&self, x: &mut String, bookmark: &mut usize) -> io::Result<bool> {
+        if self.page_break {
+            x.push_str(r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#);
+        } else if self.text_break {
+            x.push_str("<w:p/>");
+        } else if let Some(field) = self.field {
+            let kind = match field {
+                Field::Page => "PAGE",
+                Field::Pages => "NUMPAGES",
+                Field::Date => "DATE",
+                Field::Filename => "FILENAME",
+            };
+            x.push_str(&format!(r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {kind} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#));
+        } else if let Some(depth) = self.heading {
+            x.push_str("<w:p>");
+            if depth != 0 {
+                x.push_str(&format!(
+                    r#"<w:bookmarkStart w:id="{bookmark}" w:name="_Toc{bookmark}"/>"#
+                ));
+            }
+            for run in &self.runs {
+                if x.len() > MAX {
+                    return Err(invalid("heading limit"));
+                }
+                x.push_str(r#"<w:r><w:t xml:space="preserve">"#);
+                literal(x, &run.text)?;
+                x.push_str("</w:t></w:r>");
+            }
+            if depth != 0 {
+                x.push_str(&format!(r#"<w:bookmarkEnd w:id="{bookmark}"/>"#));
+                *bookmark += 1;
+            }
+            x.push_str("</w:p>");
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}

@@ -131,8 +131,22 @@ impl Document {
                     Some("Heading6") => "h6",
                     _ => "p",
                 };
+                let tag = match p.heading {
+                    Some(1) => "h1",
+                    Some(2) => "h2",
+                    Some(3) => "h3",
+                    Some(4) => "h4",
+                    Some(5) => "h5",
+                    Some(6) => "h6",
+                    _ => tag,
+                };
                 out.push_str(&format!("<{tag}>"));
                 for r in &p.runs {
+                    if let Some(link) = &r.link {
+                        out.push_str(r#"<a href=""#);
+                        literal(&mut out, &link.destination()?)?;
+                        out.push_str(r#"">"#);
+                    }
                     let f = &r.font;
                     let mut css = Vec::new();
                     if f.bold == Some(true) {
@@ -164,6 +178,9 @@ impl Document {
                     }
                     if !css.is_empty() {
                         out.push_str("</span>")
+                    }
+                    if r.link.is_some() {
+                        out.push_str("</a>");
                     }
                     if out.len() > MAX {
                         return Err(invalid("HTML output limit"));

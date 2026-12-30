@@ -192,7 +192,7 @@ def prepare(c, file):
             if src in fmt:
                 fmt[dst]=fmt.pop(src)
         return fmt
-    def story(nodes):
+    def story(nodes, inline=False):
         ps = []
         for n in nodes:
             kind, args, children = (n + [[], []])[:3]
@@ -201,7 +201,22 @@ def prepare(c, file):
             elif kind == "Text":
                 ps.append({"format":paragraph(args,2),"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
             elif kind == "TextRun":
-                ps.append({"format":paragraph(args,0),"runs": [r for p in story(children) for r in p.get("runs", [])]})
+                ps.append({"format":paragraph(args,0),"runs": [r for p in story(children,True) for r in p.get("runs", [])]})
+            elif kind == "Link" and args and isinstance(args[0],str):
+                text=args[1] if len(args)>1 and isinstance(args[1],str) else args[0]
+                ps.append({"runs":[[text,{"target":args[0],"internal":len(args)>4 and args[4]}]]})
+            elif kind == "TextBreak":
+                count=args[0] if args and isinstance(args[0],int) else 1
+                if count>10000:
+                    raise ValueError("too many test breaks")
+                for _ in range(count):
+                    ps.append({"runs":[["\n",{"break":True}]]} if inline else {"textBreak":True})
+            elif kind == "PageBreak":
+                ps.append({"pageBreak":True})
+            elif kind == "Title" and args and isinstance(args[0],str):
+                ps.append({"heading":args[1] if len(args)>1 else 1,"runs":[[args[0],{}]]})
+            elif kind == "Field" and len(args)==1 and args[0] in ("PAGE","NUMPAGES","FILENAME","DATE"):
+                ps.append({"field":args[0]})
             elif kind == "Table":
                 rows = []
                 for row in children:
@@ -266,7 +281,7 @@ def run(lang, cases, expected, report, samples):
             want = expected[case["id"]]
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie") and file.exists():
+            if samples and case["id"] in ("docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             try:

@@ -97,10 +97,22 @@ pub(crate) fn font(x: &mut String, f: &Font) -> io::Result<()> {
     x.push_str("</w:rPr>");
     Ok(())
 }
-pub(crate) fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize, depth: usize) -> io::Result<()> {
+pub(crate) fn paragraphs(
+    x: &mut String,
+    ps: &[Paragraph],
+    mut id: usize,
+    depth: usize,
+    story: &mut crate::link::Story,
+) -> io::Result<()> {
     for p in ps {
+        if x.len() > MAX {
+            return Err(invalid("document limit"));
+        }
+        if p.block(x, &mut story.bookmark)? {
+            continue;
+        }
         if let Some(table) = &p.table {
-            table.write(x, depth)?;
+            table.write(x, depth, story)?;
             if p.runs.is_empty() && p.formula.is_empty() && p.chart.is_none() {
                 continue;
             }
@@ -122,14 +134,26 @@ pub(crate) fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize, depth:
             chart.inline(x, id);
         }
         for r in &p.runs {
+            if r.line_break {
+                x.push_str("<w:r><w:br/></w:r>");
+                continue;
+            }
             if x.len() > MAX {
                 return Err(invalid("output exceeds 128 MiB"));
             }
+            if let Some(link) = &r.link {
+                story.hyperlink(x, link)?;
+            }
             x.push_str("<w:r>");
-            font(x, &r.font)?;
+            if r.link.is_none() {
+                font(x, &r.font)?;
+            }
             x.push_str(r#"<w:t xml:space="preserve">"#);
             literal(x, &r.text)?;
-            x.push_str("</w:t></w:r>")
+            x.push_str("</w:t></w:r>");
+            if r.link.is_some() {
+                x.push_str("</w:hyperlink>");
+            }
         }
         x.push_str("</w:p>")
     }
@@ -199,8 +223,9 @@ impl Document {
         parts.insert("word/styles.xml".into(), styles.into_bytes());
         let mut body = DOCSTART.to_owned();
         let mut charts = 0;
+        let mut story = crate::link::Story::default();
         for (i, s) in self.sections.iter().enumerate() {
-            paragraphs(&mut body, &s.paragraphs, charts, 0)?;
+            paragraphs(&mut body, &s.paragraphs, charts, 0, &mut story)?;
             for chart in s.paragraphs.iter().filter_map(|p| p.chart.as_ref()) {
                 charts += 1;
                 if parts.len() >= 4093 {
@@ -234,7 +259,15 @@ impl Document {
                 if ps.iter().any(|p| p.chart.is_some()) {
                     return Err(invalid("chart in running story"));
                 }
-                paragraphs(&mut x, ps, 0, 0)?;
+                let mut running = crate::link::Story::default();
+                paragraphs(&mut x, ps, 0, 0, &mut running)?;
+                if !running.rels.is_empty() {
+                    total += running.rels.len();
+                    parts.insert(
+                        format!("word/_rels/{name}.rels"),
+                        format!("{RELSSTART}{}</Relationships>", running.rels).into_bytes(),
+                    );
+                }
                 x.push_str(&format!("</w:{root}>"));
                 total += x.len();
                 if total > MAX {
@@ -286,7 +319,7 @@ impl Document {
         parts.insert("[Content_Types].xml".into(), (types + "</Types>").into_bytes());
         parts.insert(
             "word/_rels/document.xml.rels".into(),
-            (rels + "</Relationships>").into_bytes(),
+            (rels + &story.rels + "</Relationships>").into_bytes(),
         );
         pack(&parts)
     }

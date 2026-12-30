@@ -15,6 +15,16 @@ fn paragraph(v: &V) -> Paragraph {
     let opt = &v["format"];
     let integer = |x: &V| x.as_i64().map(|n| n as i32);
     let mut p = Paragraph {
+        heading: v["heading"].as_u64().map(|n| n as u8),
+        page_break: v["pageBreak"] == true,
+        text_break: v["textBreak"] == true,
+        field: match s(&v["field"]) {
+            "PAGE" => Some(laravel_rust_word::Field::Page),
+            "NUMPAGES" => Some(laravel_rust_word::Field::Pages),
+            "DATE" => Some(laravel_rust_word::Field::Date),
+            "FILENAME" => Some(laravel_rust_word::Field::Filename),
+            _ => None,
+        },
         format: laravel_rust_word::ParagraphFormat {
             alignment: s(&opt["alignment"]).into(),
             text_alignment: s(&opt["textAlignment"]).into(),
@@ -74,6 +84,14 @@ fn paragraph(v: &V) -> Paragraph {
     }
     for item in a(&v["runs"]) {
         let f = &item[1];
+        if let Some(target) = f["target"].as_str() {
+            p.link(target, s(&item[0]), f["internal"] == true);
+            continue;
+        }
+        if f["break"] == true {
+            p.line_break();
+            continue;
+        }
         p.push(
             s(&item[0]),
             Font {

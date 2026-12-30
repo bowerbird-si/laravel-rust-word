@@ -82,7 +82,11 @@ impl Template {
             .map(|p| p.range());
         if let Some(range) = range {
             let mut x = String::new();
-            table.write(&mut x, 0)?;
+            let mut story = crate::link::Story::default();
+            table.write(&mut x, 0, &mut story)?;
+            if !story.rels.is_empty() {
+                return Err(invalid("external links need a story relationship part"));
+            }
             self.patch_main(range, &x)?
         }
         Ok(())
