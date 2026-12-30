@@ -14,10 +14,40 @@ impl Document {
         let mut styles = format!("<office:document-content {ODNS}><office:automatic-styles>");
         let mut body = String::from("<office:body><office:text><text:tracked-changes/>");
         let mut index = 0;
+        let mut para = 0;
+        let mut objects = Vec::new();
+        let mut object_bytes = 0;
+        let mut manifest = ODMANIFEST.trim_end_matches("</manifest:manifest>").to_string();
         for (i, s) in self.sections.iter().enumerate() {
-            body.push_str(&format!(r#"<text:section text:name="Section{}">"#, i + 1));
+            let n = i + 1;
+            body.push_str(&format!(r#"<text:section text:name="Section{n}" text:style-name="Section{n}"><text:p text:style-name="SB{n}"/>"#));
+            styles.push_str(&format!(r#"<style:style style:name="Section{n}" style:family="section"/><style:style style:name="SB{n}" style:family="paragraph"/>"#));
             for p in &s.paragraphs {
-                body.push_str("<text:p>");
+                if !p.formula.is_empty() {
+                    let id = objects.len();
+                    if id >= 4090 {
+                        return Err(invalid("ODT object count"));
+                    }
+                    let xml = crate::math::mathml(&p.formula)?;
+                    object_bytes += xml.len();
+                    if object_bytes > MAX {
+                        return Err(invalid("ODT object limit"));
+                    }
+                    objects.push(xml);
+                    manifest.push_str(&format!(r#"<manifest:file-entry manifest:full-path="Formula{id}/" manifest:media-type="application/vnd.oasis.opendocument.formula"/><manifest:file-entry manifest:full-path="Formula{id}/content.xml" manifest:media-type="text/xml"/>"#));
+                    styles.push_str(&format!(
+                        r#"<style:style style:name="OB{id}" style:family="paragraph"/>"#
+                    ));
+                    body.push_str(&format!(r#"<text:p text:style-name="OB{id}"><draw:frame text:anchor-type="as-char"><draw:object xlink:href="Formula{id}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame></text:p>"#));
+                    if p.runs.is_empty() {
+                        continue;
+                    }
+                }
+                para += 1;
+                styles.push_str(&format!(
+                    r#"<style:style style:name="P{para}" style:family="paragraph"/>"#
+                ));
+                body.push_str(&format!(r#"<text:p text:style-name="P{para}">"#));
                 for r in &p.runs {
                     index += 1;
                     let f = &r.font;
@@ -57,7 +87,7 @@ impl Document {
                     }
                     literal(&mut body, &r.text[start..])?;
                     body.push_str("</text:span>");
-                    if styles.len() + body.len() > MAX {
+                    if styles.len() + body.len() + manifest.len() + object_bytes > MAX {
                         return Err(invalid("ODT output limit"));
                     }
                 }
@@ -67,7 +97,7 @@ impl Document {
         }
         styles.push_str("</office:automatic-styles>");
         body.push_str("</office:text></office:body></office:document-content>");
-        if styles.len() + body.len() > MAX {
+        if styles.len() + body.len() + manifest.len() + object_bytes > MAX {
             return Err(invalid("ODT output limit"));
         }
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -78,7 +108,12 @@ impl Document {
         )?;
         zip.write_all(ODMIME.as_bytes())?;
         zip.start_file("META-INF/manifest.xml", options)?;
-        zip.write_all(ODMANIFEST.as_bytes())?;
+        manifest.push_str("</manifest:manifest>");
+        zip.write_all(manifest.as_bytes())?;
+        for (i, xml) in objects.iter().enumerate() {
+            zip.start_file(format!("Formula{i}/content.xml"), options)?;
+            zip.write_all(xml.as_bytes())?;
+        }
         zip.start_file("content.xml", options)?;
         zip.write_all(styles.as_bytes())?;
         zip.write_all(body.as_bytes())?;
@@ -147,6 +182,12 @@ impl Document {
                 }
                 if d.sections.is_empty() {
                     d.section();
+                }
+                if !n.has_children()
+                    && n.attribute((TEXTNS, "style-name"))
+                        .is_some_and(|s| s.starts_with("SB"))
+                {
+                    continue;
                 }
                 let p = d
                     .sections

@@ -78,9 +78,13 @@ pub(crate) fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize, depth:
         if x.len() > MAX {
             return Err(invalid("output exceeds 128 MiB"));
         }
-        x.push_str("<w:p><w:pPr>");
-        prop(x, "pStyle", p.style.as_deref())?;
-        x.push_str("</w:pPr>");
+        if !p.formula.is_empty() && p.style.is_none() {
+            x.push_str("<w:p><w:r><w:rPr/></w:r>");
+        } else {
+            x.push_str("<w:p><w:pPr>");
+            prop(x, "pStyle", p.style.as_deref())?;
+            x.push_str("</w:pPr>");
+        }
         crate::math::write(x, &p.formula)?;
         if let Some(chart) = &p.chart {
             id += 1;

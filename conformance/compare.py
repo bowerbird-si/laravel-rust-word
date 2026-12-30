@@ -18,6 +18,8 @@ NS = {"urn:schemas-microsoft-com:vml":"v", "urn:schemas-microsoft-com:office:off
       "http://schemas.openxmlformats.org/drawingml/2006/chart": "c",
       "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
       "http://www.w3.org/XML/1998/namespace": "xml"}
+NS.update({"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
+           "http://www.w3.org/1999/xlink": "xlink", "http://www.w3.org/1998/Math/MathML": ""})
 for prefix in ("text", "office", "style", "manifest"):
     NS[f"urn:oasis:names:tc:opendocument:xmlns:{prefix}:1.0"] = prefix
 
@@ -26,7 +28,7 @@ def qname(key):
     if not key.startswith("{"):
         return key
     uri, name = key[1:].split("}", 1)
-    return NS.get(uri, uri) + ":" + name
+    return (NS.get(uri, uri) + ":" if NS.get(uri, uri) else "") + name
 
 
 def project(el, links):
@@ -53,7 +55,14 @@ def package(file):
         if "mimetype" in z.namelist():
             root = ET.fromstring(z.read("content.xml"))
             body = next(x for x in root if qname(x.tag) == "office:body")
-            return {"content.xml": ["text/xml", project(body, {})]}
+            manifest = ET.fromstring(z.read("META-INF/manifest.xml"))
+            entries = [{qname(k): v for k,v in x.attrib.items()} for x in manifest]
+            kinds = {x.get("manifest:full-path"): x.get("manifest:media-type") for x in entries}
+            result = {"content.xml": [kinds.get("content.xml"), project(body, {})]}
+            for name in z.namelist():
+                if re.fullmatch(r"Formula\d+/content.xml",name):
+                    result[name] = [kinds.get(name),project(ET.fromstring(z.read(name)),{})]
+            return result
         types = {x.get("PartName", "").lstrip("/"): x.get("ContentType")
                  for x in ET.fromstring(z.read("[Content_Types].xml"))}
         links = {}

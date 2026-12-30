@@ -51,3 +51,37 @@ pub(crate) fn write(x: &mut String, atoms: &[Atom]) -> io::Result<()> {
     x.push_str("</m:oMath></m:oMathPara>");
     Ok(())
 }
+
+pub(crate) fn mathml(atoms: &[Atom]) -> io::Result<String> {
+    let mut xml = String::from(r#"<math xmlns="http://www.w3.org/1998/Math/MathML">"#);
+    fn leaf(xml: &mut String, tag: &str, value: &str) -> io::Result<()> {
+        xml.push_str(&format!("<{tag}>"));
+        literal(xml, value)?;
+        xml.push_str(&format!("</{tag}>"));
+        Ok(())
+    }
+    for atom in atoms {
+        match atom {
+            Atom::Identifier(s) => leaf(&mut xml, "mi", s)?,
+            Atom::Operator(s) => leaf(&mut xml, "mo", s)?,
+            Atom::Number(s) => leaf(&mut xml, "mn", s)?,
+            Atom::Power(base, n) => {
+                xml.push_str("<msup>");
+                leaf(&mut xml, "mi", base)?;
+                leaf(&mut xml, "mn", n)?;
+                xml.push_str("</msup>");
+            }
+            Atom::Fraction(a, b) => {
+                xml.push_str("<mfrac>");
+                leaf(&mut xml, "mn", a)?;
+                leaf(&mut xml, "mn", b)?;
+                xml.push_str("</mfrac>");
+            }
+        }
+        if xml.len() > 32 << 20 {
+            return Err(invalid("MathML object limit"));
+        }
+    }
+    xml.push_str("</math>");
+    Ok(xml)
+}

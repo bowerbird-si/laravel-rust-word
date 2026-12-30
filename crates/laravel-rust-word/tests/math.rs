@@ -17,3 +17,23 @@ fn fraction() -> Result<(), Box<dyn std::error::Error>> {
     assert!(d.docx().is_err());
     Ok(())
 }
+
+#[test]
+fn formula_object() -> Result<(), Box<dyn std::error::Error>> {
+    let mut d = Document::default();
+    d.section().paragraph().formula = vec![
+        Atom::Power("y".into(), "2".into()),
+        Atom::Operator("<".into()),
+        Atom::Fraction("15".into(), "24".into()),
+    ];
+    let mut z = zip::ZipArchive::new(Cursor::new(d.odt()?))?;
+    let mut text = String::new();
+    z.by_name("Formula0/content.xml")?.read_to_string(&mut text)?;
+    assert!(
+        text.contains("<msup><mi>y</mi><mn>2</mn></msup><mo>&lt;</mo><mfrac><mn>15</mn><mn>24</mn></mfrac>")
+    );
+    text.clear();
+    z.by_name("META-INF/manifest.xml")?.read_to_string(&mut text)?;
+    assert!(text.contains("Formula0/content.xml"));
+    Ok(())
+}
