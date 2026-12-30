@@ -24,3 +24,5 @@ mod tests {
         assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
     }
 }
+mod conversion;
+pub use conversion::{colour, convert, html_rgb};
