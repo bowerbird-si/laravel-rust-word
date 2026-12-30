@@ -122,6 +122,8 @@ def reader(sections, kind):
 def normalize(recipe, meta, file):
     if "error" in meta or "unsupported" in meta:
         return meta
+    if "extract" in meta:
+        return meta["extract"]
     if "read" in meta:
         return reader(meta["read"], recipe["read"])
     parts = {"HTML": html, "RTF": rtf}.get(recipe.get("format"), package)(file)
@@ -133,7 +135,7 @@ def normalize(recipe, meta, file):
 def prepare(c, file):
     rec = {"sections": [], "out": str(file)}
     unsupported = set()
-    for key in ("read", "input", "format", "delimiters"):
+    for key in ("read", "input", "format", "delimiters","extract"):
         if key in c:
             rec[key] = c[key]
     if "binary" in c:
@@ -203,7 +205,7 @@ def prepare(c, file):
                     unsupported.add("page." + key)
         sec["body"] = story(blocks)
         rec["sections"].append(sec)
-    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy"})
+    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability", "lazy", "extract"})
     return rec, sorted(unsupported)
 
 
@@ -226,7 +228,7 @@ def run(lang, cases, expected, report, samples):
             want = expected[case["id"]]
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12") and file.exists():
+            if samples and case["id"] in ("docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             try:

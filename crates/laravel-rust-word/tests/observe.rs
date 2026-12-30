@@ -37,6 +37,32 @@ fn paragraph(v: &V) -> Paragraph {
         p.push(
             s(&item[0]),
             Font {
+                rtl: f["rtl"] == true,
+                hidden: f["hidden"] == true,
+                no_proof: f["noProof"] == true,
+                scale: f["scale"].as_i64().unwrap_or_default() as i16,
+                position: f["position"].as_i64().unwrap_or_default() as i16,
+                kerning: f["kerning"].as_i64().unwrap_or_default() as i16,
+                spacing: f["spacing"].as_i64().unwrap_or_default() as i16,
+                vertical: if f["superScript"] == true {
+                    Some("superscript".into())
+                } else if f["subScript"] == true {
+                    Some("subscript".into())
+                } else {
+                    None
+                },
+                small_caps: if f["allCaps"] == true {
+                    Some(false)
+                } else {
+                    f["smallCaps"].as_bool()
+                },
+                all_caps: if f["smallCaps"] == true {
+                    Some(false)
+                } else {
+                    f["allCaps"].as_bool()
+                },
+                double_strike: f["doubleStrikethrough"] == true,
+                highlight: f["fgColor"].as_str().map(String::from),
                 bold: f["bold"].as_bool(),
                 italic: f["italic"].as_bool(),
                 strike: f["strikethrough"].as_bool(),
@@ -211,6 +237,9 @@ fn observe(v: &V) -> io::Result<V> {
             _ => d.docx()?,
         }
     };
+    if v["extract"] == true {
+        return Ok(json!({"extract":Document::extract_variables(&data)?}));
+    }
     if !s(&v["read"]).is_empty() {
         let doc = match s(&v["read"]) {
             "MsDoc" => Document::from_doc(&data)?,
