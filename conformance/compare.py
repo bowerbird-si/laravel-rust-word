@@ -1,0 +1,237 @@
+"""Compare trusted Word recipes and normalized observations. Run from a package root."""
+import argparse
+import collections
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+NS = {"http://schemas.openxmlformats.org/wordprocessingml/2006/main": "w",
+      "http://schemas.openxmlformats.org/officeDocument/2006/math": "m",
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships": "r",
+      "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
+      "http://schemas.openxmlformats.org/drawingml/2006/chart": "c",
+      "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
+      "http://www.w3.org/XML/1998/namespace": "xml"}
+for prefix in ("text", "office", "style", "manifest"):
+    NS[f"urn:oasis:names:tc:opendocument:xmlns:{prefix}:1.0"] = prefix
+
+
+def qname(key):
+    if not key.startswith("{"):
+        return key
+    uri, name = key[1:].split("}", 1)
+    return NS.get(uri, uri) + ":" + name
+
+
+def project(el, links):
+    name = qname(el.tag)
+    attrs = {}
+    for key, value in el.attrib.items():
+        key = qname(key)
+        if key in ("xml:space", "xml:id") or (key == "id" and name == "wp:docPr"):
+            continue
+        attrs[key] = links.get(value, "unresolved") if key == "r:id" else value
+    out = [name, attrs or []]
+    def add(text):
+        if text and (text.strip() or name in ("w:t", "m:t", "text:p", "text:span", "p", "span")):
+            out.append(text)
+    add(el.text)
+    for child in el:
+        out.append(project(child, links))
+        add(child.tail)
+    return out
+
+
+def package(file):
+    with zipfile.ZipFile(file) as z:
+        if "mimetype" in z.namelist():
+            root = ET.fromstring(z.read("content.xml"))
+            body = next(x for x in root if qname(x.tag) == "office:body")
+            return {"content.xml": ["text/xml", project(body, {})]}
+        types = {x.get("PartName", "").lstrip("/"): x.get("ContentType")
+                 for x in ET.fromstring(z.read("[Content_Types].xml"))}
+        links = {}
+        for link in ET.fromstring(z.read("word/_rels/document.xml.rels")):
+            name = "word/" + link.get("Target")
+            links[link.get("Id")] = [link.get("Type").split("/")[-1], types.get(name, "?"),
+                                      name in z.namelist(), name]
+        result = {}
+        for name in z.namelist():
+            if not re.fullmatch(r"word/(document|header\d+|footer\d+|charts/chart\d+)\.xml", name):
+                continue
+            root = ET.fromstring(z.read(name))
+            if name == "word/document.xml":
+                root = next(n for n in root if qname(n.tag) == "w:body")
+            result[name] = [types[name], project(root, links)]
+        return result
+
+
+def html(file):
+    text = file.read_text().split("<body>", 1)[1].split("</body>", 1)[0].replace("<br>", "<br/>")
+    root = ET.fromstring("<body>" + text + "</body>")
+    for el in root.iter():
+        if "style" in el.attrib:
+            el.attrib["style"] = dict(item.split(":", 1) for item in el.attrib["style"].split(";") if item)
+    return project(root, {})
+
+
+def rtf(file):
+    text = file.read_text()
+    tokens = re.findall(r"\\[a-zA-Z]+-?[0-9]* ?|\\.|[{}]|[^{}\\\r\n]+", text[text.index(r"\sectd"):])
+    return [["Arial"], [], [v.removesuffix(" ") if v.startswith("\\") else v for v in tokens]]
+
+
+def reader(sections, kind):
+    result = {"kind": "PhpWord"}
+    for ps in sections or []:
+        section = {"kind": "Section"}
+        for runs in ps or []:
+            texts = []
+            for value, bold, italic, size, colour in runs or []:
+                x = {"kind": "Text", "Text": value}
+                for key, v in zip(("isBold", "isItalic", "getSize", "getColor"), (bold, italic, size, colour)):
+                    if v:
+                        x[key] = v
+                texts.append(x)
+            if kind == "MsDoc":
+                section.setdefault("Elements", []).extend(texts)
+            else:
+                item = {"kind": "TextBreak"}
+                if texts:
+                    item = {"kind": "TextRun", "Text": "".join(x["Text"] for x in texts), "Elements": texts}
+                section.setdefault("Elements", []).append(item)
+        result.setdefault("Sections", []).append(section)
+    return result
+
+
+def normalize(recipe, meta, file):
+    if "error" in meta or "unsupported" in meta:
+        return meta
+    if "read" in meta:
+        return reader(meta["read"], recipe["read"])
+    parts = {"HTML": html, "RTF": rtf}.get(recipe.get("format"), package)(file)
+    if "before" in meta:
+        return {**meta, "parts": parts}
+    return parts
+
+
+def prepare(c, file):
+    rec = {"sections": [], "out": str(file)}
+    unsupported = set()
+    for key in ("read", "input", "format", "delimiters"):
+        if key in c:
+            rec[key] = c[key]
+    if "binary" in c:
+        if c["binary"] not in ("ink.doc", "lake.doc", "lines.doc"):
+            raise ValueError("unexpected binary")
+        rec["binary"] = str(ROOT / "cases" / c["binary"])
+    if "template" in c:
+        rec["template"] = []
+        for op in c["template"]:
+            if op[0] == "setValues":
+                rec["template"].extend(["setValue", k, v] for k, v in op[1].items())
+            elif op[0] == "setValue" and isinstance(op[1], list):
+                vals = op[2] if isinstance(op[2], list) else [op[2]] * len(op[1])
+                rec["template"].extend(["setValue", k, vals[i] if i < len(vals) else ""] for i, k in enumerate(op[1]))
+            else:
+                rec["template"].append(op)
+    def story(nodes):
+        ps = []
+        for n in nodes:
+            kind, args, children = (n + [[], []])[:3]
+            if kind in ("Header", "Footer"):
+                sec[kind.lower()] = story(children)
+            elif kind == "Text":
+                ps.append({"runs": [[args[0], (args[1] if len(args) > 1 and isinstance(args[1], dict) else {})]]})
+            elif kind == "TextRun":
+                ps.append({"runs": [r for p in story(children) for r in p.get("runs", [])]})
+            elif kind in ("Chart", "Formula"):
+                ps.append({kind.lower(): args})
+            elif kind == "Import":
+                rec["import"] = args[0]
+            else:
+                unsupported.add(kind)
+        return ps
+    for node in c.get("nodes", []):
+        if node[0] != "Section":
+            unsupported.add(node[0])
+            continue
+        opts, blocks = (node[1:] + [[], []])[:2]
+        sec = {"page": {}}
+        if opts and isinstance(opts[0], dict):
+            for key, value in opts[0].items():
+                if key == "colsNum" and isinstance(value, int) and 0 < value < 65536:
+                    sec["page"][key] = value
+                elif key in ("orientation", "paperSize") and isinstance(value, str):
+                    sec["page"][key] = value
+                else:
+                    unsupported.add("page." + key)
+        sec["body"] = story(blocks)
+        rec["sections"].append(sec)
+    unsupported.update(set(c) - {"nodes", "format", "read", "input", "binary", "template", "delimiters", "id", "ability"})
+    return rec, sorted(unsupported)
+
+
+def run(lang, cases, expected, report, samples):
+    command = (["cargo", "test", "--quiet", "--test", "observe", "--", "--ignored", "--nocapture"]
+               if lang == "rust" else ["go", "test", "-count=1", "-run", "^TestObserve$", "-v", "."])
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)
+        recipes = path / "input"
+        prepared = [prepare(c, path / str(i)) for i, c in enumerate(cases)]
+        recipes.write_text("".join(json.dumps(rec) + "\n" for rec, _ in prepared))
+        result = subprocess.run(command, env={**os.environ, "WORD_RECIPES": str(recipes)}, stdout=subprocess.PIPE,
+                                text=True)
+        if result.returncode:
+            raise RuntimeError(result.stdout[-1500:])
+        outputs = [json.loads(line[4:]) for line in result.stdout.splitlines() if line.startswith("OBS ")]
+        for idx, (case, item, meta) in enumerate(zip(cases, prepared, outputs, strict=True)):
+            rec, gaps = item
+            file = Path(rec["out"])
+            want = expected[case["id"]]
+            if isinstance(want, dict) and "before" in want:
+                want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
+            if samples and case["id"] in ("docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12") and file.exists():
+                suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
+                (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
+            try:
+                got = normalize(rec, meta, file)
+                status = "unsupported" if gaps or "unsupported" in meta else "match" if got == want else "different"
+            except (ET.ParseError, ValueError, KeyError, StopIteration, zipfile.BadZipFile):
+                status = "invalid"
+            report.append({"id": case["id"], "status": status, "gaps": gaps})
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("language", choices=["rust", "go"])
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--generated", type=Path)
+    parser.add_argument("--samples", type=Path)
+    args = parser.parse_args()
+    pairs = [(f, ROOT / "fixtures" / f.name) for f in sorted((ROOT / "cases").glob("*.json"))]
+    if args.generated:
+        pairs = [(f, f.with_suffix(".out")) for f in sorted(args.generated.glob("*.json"))]
+    rows = []
+    cases, expected = [], {}
+    for source, output in pairs:
+        for c in json.loads(source.read_text())["cases"]:
+            if "convert" in c:
+                rows.append({"id": c["id"], "status": "separate-native-test"})
+            else:
+                cases.append(c)
+        expected.update({v["id"]: v["out"] for v in json.loads(output.read_text())["cases"]})
+    for start in range(0, len(cases), 2000):
+        run(args.language, cases[start:start+2000], expected, rows, args.samples)
+    args.report.write_text(json.dumps(rows, indent=2))
+    print(args.language, len(rows), dict(collections.Counter(r["status"] for r in rows)), flush=True)
+
+
+if __name__ == "__main__":
+    main()

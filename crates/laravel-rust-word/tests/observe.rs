@@ -1,0 +1,175 @@
+//! Batch conformance bridge. Reads only recipes prepared by conformance/compare.py.
+use laravel_rust_word::{Atom, Chart, Document, Font, Paragraph, Series, Template};
+use serde_json::{Value as V, json};
+use std::{
+    fs,
+    io::{self, BufRead},
+};
+fn s(v: &V) -> &str {
+    v.as_str().unwrap_or("")
+}
+fn a(v: &V) -> &[V] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+fn paragraph(v: &V) -> Paragraph {
+    let mut p = Paragraph::default();
+    for item in a(&v["runs"]) {
+        let f = &item[1];
+        p.push(
+            s(&item[0]),
+            Font {
+                bold: f["bold"].as_bool(),
+                italic: f["italic"].as_bool(),
+                strike: f["strikethrough"].as_bool(),
+                size: f["size"].as_f64(),
+                colour: f["color"].as_str().map(String::from),
+                name: f["name"].as_str().map(String::from),
+                underline: f["underline"].as_str().map(String::from),
+                ..Font::default()
+            },
+        );
+    }
+    if let Some(k) = v["chart"][0].as_str() {
+        let args = &v["chart"];
+        let style = &args[3];
+        let mut chart = Chart {
+            kind: k.to_owned(),
+            title: s(&style["title"]).into(),
+            legend: if style["showLegend"] == true {
+                s(&style["legendPosition"]).into()
+            } else {
+                String::new()
+            },
+            ..Chart::default()
+        };
+        chart.series.push(Series {
+            name: s(&args[4]).into(),
+            categories: a(&args[1])
+                .iter()
+                .map(|x| x.as_str().map(String::from).unwrap_or_else(|| x.to_string()))
+                .collect(),
+            values: a(&args[2]).iter().filter_map(V::as_f64).collect(),
+        });
+        p.chart = Some(chart)
+    }
+    for atom in a(&v["formula"]) {
+        let val = |i: usize| {
+            atom[i]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| atom[i].to_string())
+        };
+        p.formula.push(match s(&atom[0]) {
+            "fraction" => Atom::Fraction(val(1), val(2)),
+            "power" => Atom::Power(val(1), val(2)),
+            "num" => Atom::Number(val(1)),
+            "op" => Atom::Operator(val(1)),
+            _ => Atom::Identifier(val(1)),
+        })
+    }
+    p
+}
+fn counts(t: &Template) -> io::Result<V> {
+    Ok(V::Array(
+        t.variables()?.into_iter().map(|(k, n)| json!([k, n])).collect(),
+    ))
+}
+fn observe(v: &V) -> io::Result<V> {
+    let mut d = Document::default();
+    for sec in a(&v["sections"]) {
+        let p = d.section();
+        p.paragraphs = a(&sec["body"]).iter().map(paragraph).collect();
+        p.header = a(&sec["header"]).iter().map(paragraph).collect();
+        p.footer = a(&sec["footer"]).iter().map(paragraph).collect();
+        let page = &sec["page"];
+        match s(&page["paperSize"]) {
+            "A5" => {
+                p.page.width = 8391;
+                p.page.height = 11906
+            }
+            "Letter" => {
+                p.page.width = 12240;
+                p.page.height = 15840
+            }
+            _ => {}
+        }
+        if page["orientation"] == "landscape" {
+            std::mem::swap(&mut p.page.width, &mut p.page.height)
+        }
+        p.page.columns = page["colsNum"].as_u64().unwrap_or(1) as u16;
+    }
+    if let Some(html) = v["import"].as_str() {
+        d = Document::from_html(html)?
+    }
+    let mut meta = json!({});
+    let data = if let Some(b) = v["binary"].as_str() {
+        fs::read(b)?
+    } else if let Some(text) = v["input"].as_str() {
+        text.as_bytes().to_vec()
+    } else if v["template"].is_array() {
+        let mut t = Template::open(&d.docx()?)?;
+        if v["delimiters"].is_array() {
+            t.delimiters(s(&v["delimiters"][0]), s(&v["delimiters"][1]))?
+        }
+        meta["before"] = counts(&t)?;
+        for op in a(&v["template"]) {
+            let key = s(&op[1]);
+            match s(&op[0]) {
+                "setValue" => t.set_value(key, s(&op[2]), op[3].as_i64().unwrap_or(-1))?,
+                "cloneBlock" => {
+                    if op[3] != false {
+                        t.clone_block(key, op[2].as_u64().unwrap_or(1) as usize, op[4] == true)?
+                    }
+                }
+                "deleteBlock" => t.clone_block(key, 0, false)?,
+                _ => return Ok(json!({"unsupported":true})),
+            }
+        }
+        meta["after"] = counts(&t)?;
+        t.save()?
+    } else {
+        match s(&v["format"]) {
+            "ODText" => d.odt()?,
+            "HTML" => d.html()?.into_bytes(),
+            "RTF" => d.rtf()?.into_bytes(),
+            _ => d.docx()?,
+        }
+    };
+    if !s(&v["read"]).is_empty() {
+        let doc = match s(&v["read"]) {
+            "MsDoc" => Document::from_doc(&data)?,
+            "RTF" => Document::from_rtf(&data)?,
+            "HTML" => Document::from_html(&String::from_utf8_lossy(&data))?,
+            "ODText" => Document::from_odt(&data)?,
+            _ => Document::from_docx(&data)?,
+        };
+        meta["read"] = json!(
+            doc.sections
+                .iter()
+                .map(|s| s
+                    .paragraphs
+                    .iter()
+                    .map(|p| p
+                        .runs
+                        .iter()
+                        .map(|r| json!([r.text, r.font.bold, r.font.italic, r.font.size, r.font.colour]))
+                        .collect::<Vec<_>>())
+                    .collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        );
+    } else {
+        fs::write(s(&v["out"]), data)?
+    }
+    Ok(meta)
+}
+#[test]
+#[ignore = "run via conformance/compare.py"]
+fn batch() -> Result<(), Box<dyn std::error::Error>> {
+    let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
+    for line in io::BufReader::new(file).lines() {
+        let v: V = serde_json::from_str(&line?)?;
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        println!("OBS {output}");
+    }
+    Ok(())
+}
