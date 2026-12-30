@@ -22,7 +22,7 @@ cfb = "0.12"
 encoding_rs = "0.8"
 scraper = { version = "0.24", default-features = false }
 ego-tree = "0.10"
-zip = { version = "6", default-features = false, features = ["deflate"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
 
 [lints]

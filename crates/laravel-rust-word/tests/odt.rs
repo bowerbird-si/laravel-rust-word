@@ -16,7 +16,7 @@ fn odt() -> Result<(), Box<dyn std::error::Error>> {
     let b = d.odt()?;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&b))?;
     let first = zip.by_index(0)?;
-    assert_eq!(first.name(), "mimetype");
+    assert_eq!(first.name()?, "mimetype");
     assert_eq!(first.compression(), zip::CompressionMethod::Stored);
     let out = Document::from_odt(&b)?;
     let runs = &out.sections[0].paragraphs[0].runs;

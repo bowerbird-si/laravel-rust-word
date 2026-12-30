@@ -23,7 +23,8 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
     let mut left = limits.expanded_bytes;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i)?;
-        let name = f.name().strip_suffix('/').unwrap_or(f.name()).to_owned();
+        let raw = f.name()?;
+        let name = raw.strip_suffix('/').unwrap_or(&raw).to_owned();
         if name.contains(['\\', ':', '\0', '%'])
             || name.split('/').any(|s| matches!(s, "" | "." | ".."))
             || !seen.insert(name.to_lowercase())
