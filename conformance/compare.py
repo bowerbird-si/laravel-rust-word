@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import od_reader,od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -179,7 +179,7 @@ def read_elements(blocks,kind):
             rows=[]
             for row in p["rows"]:
                 cells=[{"kind":"Cell","Width":str(w),"Elements":read_elements(el,kind)} for w,el in row]
-                if kind=="HTML":
+                if kind in ("HTML","ODText"):
                     for cell in cells:
                         del cell["Width"]
                         if not cell["Elements"]:
@@ -187,11 +187,27 @@ def read_elements(blocks,kind):
                 rows.append({"kind":"Row","Cells":cells})
             result.append({"kind":"Table","Rows":rows})
             continue
+        if kind=="ODText" and p["odfield"]:
+            result.append({"kind":"Field"})
+            continue
         if p["field"]:
             result.append({"kind":"PreserveText"})
             continue
         children=inline(p["runs"])
         text="".join(c["Text"] for c in children if c["kind"]=="Text")
+        if kind=="ODText":
+            if p["math"]:
+                result.append({"kind":"Formula"})
+                continue
+            if p["page"]:
+                result.append({"kind":"PageBreak"})
+                continue
+            if p["level"] is not None:
+                result.append({"kind":"ListItem","Text":text,"Depth":p["level"]})
+                continue
+            if p["plain"] and p["heading"] is None:
+                result.append({"kind":"Text","Text":text})
+                continue
         if p["page"]:
             result.append({"kind":"PageBreak"})
             children.append({"kind":"TextBreak"})
@@ -571,7 +587,7 @@ def run(lang, cases, expected, report, samples):
             if case.get("read")=="HTML" and case.get("input")=="plain" and want=={"kind":"PhpWord","Sections":[{"kind":"Section"}]}:
                 want["Sections"][0]["Elements"]=[{"kind":"Text","Text":"plain"}]
                 read_rules.append("html-body-text")
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + html_input(case,want) + html_reader(case,want)
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + od_reader(case,want) + html_input(case,want) + html_reader(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

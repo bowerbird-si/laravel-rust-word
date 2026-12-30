@@ -58,7 +58,7 @@ impl Document {
         let mut styles = HashMap::new();
         let mut d = Document::default();
         d.properties.read(parts.get("meta.xml"))?;
-        let mut left = MAX;
+
         for key in ["styles.xml", "content.xml"] {
             let Some(bytes) = parts.get(key) else {
                 if key == "content.xml" {
@@ -96,75 +96,256 @@ impl Document {
             if key == "styles.xml" {
                 continue;
             }
-            for n in xml.descendants() {
-                if n.has_tag_name((TEXTNS, "section")) {
-                    d.section();
-                    continue;
-                }
-                if !n.has_tag_name((TEXTNS, "p")) && !n.has_tag_name((TEXTNS, "h")) {
-                    continue;
-                }
-                if d.sections.is_empty() {
-                    d.section();
-                }
-                if !n.has_children()
-                    && n.attribute((TEXTNS, "style-name"))
-                        .is_some_and(|s| s.starts_with("SB"))
-                {
-                    continue;
-                }
-                let p = d
-                    .sections
-                    .last_mut()
-                    .ok_or_else(|| invalid("missing section"))?
-                    .paragraph();
-                if n.has_tag_name((TEXTNS, "h")) {
-                    p.style = Some(format!(
-                        "Heading{}",
-                        n.attribute((TEXTNS, "outline-level")).unwrap_or("1")
-                    ))
-                }
-                for c in n.descendants() {
-                    if c.ancestors()
-                        .find(|a| a.has_tag_name((TEXTNS, "p")) || a.has_tag_name((TEXTNS, "h")))
-                        != Some(n)
-                    {
-                        continue;
-                    }
-                    let spaces;
-                    let text = if c.is_text() {
-                        c.text().unwrap_or_default()
-                    } else if c.has_tag_name((TEXTNS, "s")) {
-                        let count = c
-                            .attribute((TEXTNS, "c"))
-                            .unwrap_or("1")
-                            .parse::<usize>()
-                            .map_err(|_| invalid("invalid space count"))?;
-                        if count == 0 || count > left {
-                            return Err(invalid("ODT space limit"));
-                        }
-                        spaces = " ".repeat(count);
-                        &spaces
-                    } else if c.has_tag_name((TEXTNS, "tab")) {
-                        "\t"
-                    } else if c.has_tag_name((TEXTNS, "line-break")) {
-                        "\n"
-                    } else {
-                        continue;
-                    };
-                    left = left
-                        .checked_sub(text.len())
-                        .ok_or_else(|| invalid("ODT text limit"))?;
-                    let font = c
-                        .ancestors()
-                        .filter_map(|a| a.attribute((TEXTNS, "style-name")))
-                        .find_map(|k| styles.get(k))
-                        .cloned()
-                        .unwrap_or_default();
-                    p.push(text, font);
-                }
+            OdReader {
+                parts: &parts,
+                styles: &styles,
+                remaining: MAX,
             }
+            .read(xml.root_element(), &mut d)?;
         }
         Ok(d)
+    }
+}
+use crate::{Atom, Cell, Field, Link, ListItem, Note, Paragraph, Picture, Section, Table, docx::Parts};
+use roxmltree::Node;
+const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
+const XLINK: &str = "http://www.w3.org/1999/xlink";
+struct OdReader<'a> {
+    styles: &'a HashMap<String, Font>,
+    parts: &'a Parts,
+    remaining: usize,
+}
+impl OdReader<'_> {
+    fn charge(&mut self, n: usize) -> io::Result<()> {
+        self.remaining = self
+            .remaining
+            .checked_sub(n)
+            .ok_or_else(|| invalid("ODT content limit"))?;
+        Ok(())
+    }
+    fn read(&mut self, root: Node<'_, '_>, d: &mut Document) -> io::Result<()> {
+        let body = root
+            .descendants()
+            .find(|n| n.has_tag_name((OFFICE, "text")))
+            .ok_or_else(|| invalid("missing office:text"))?;
+        for c in body.children().filter(|n| n.is_element()) {
+            if c.has_tag_name((TEXTNS, "section")) {
+                self.blocks(c, d.section(), None)?;
+                continue;
+            }
+            if c.has_tag_name((TEXTNS, "tracked-changes")) {
+                continue;
+            }
+            if d.sections.is_empty() {
+                d.section();
+            }
+            self.block(
+                c,
+                d.sections.last_mut().ok_or_else(|| invalid("missing section"))?,
+                None,
+            )?;
+        }
+        if d.sections.is_empty() {
+            d.section();
+        }
+        Ok(())
+    }
+    fn blocks(&mut self, n: Node<'_, '_>, s: &mut Section, level: Option<u8>) -> io::Result<()> {
+        for c in n.children().filter(|c| c.is_element()) {
+            self.block(c, s, level)?;
+        }
+        Ok(())
+    }
+    fn block(&mut self, n: Node<'_, '_>, s: &mut Section, level: Option<u8>) -> io::Result<()> {
+        if n.has_tag_name((TABLE, "table")) {
+            let mut table = Table::default();
+            for row in n.children().filter(|c| c.has_tag_name((TABLE, "table-row"))) {
+                let mut cells = Vec::new();
+                for c in row.children().filter(|v| v.has_tag_name((TABLE, "table-cell"))) {
+                    let mut tmp = Section::default();
+                    self.blocks(c, &mut tmp, None)?;
+                    cells.push(Cell {
+                        content: tmp.paragraphs,
+                        span: c
+                            .attribute((TABLE, "number-columns-spanned"))
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or_default(),
+                        ..Default::default()
+                    });
+                }
+                table.rows.push(cells);
+            }
+            s.paragraph().table = Some(table);
+            return Ok(());
+        }
+        if n.tag_name().namespace() != Some(TEXTNS) {
+            return Ok(());
+        }
+        match n.tag_name().name() {
+            "section" | "list-item" | "list-header" => self.blocks(n, s, level)?,
+            "list" => {
+                let l = level.map_or(0, |v| v + 1);
+                if l > 8 {
+                    return Err(invalid("ODT list depth"));
+                }
+                self.blocks(n, s, Some(l))?;
+            }
+            "p" | "h" => {
+                let name = n.attribute((TEXTNS, "style-name")).unwrap_or_default();
+                if name.starts_with("SB") && !n.has_children() {
+                    return Ok(());
+                }
+                let p = s.paragraph();
+                p.plain_text = !n.has_children() || n.children().all(|c| c.is_text());
+                if n.has_tag_name((TEXTNS, "h")) {
+                    p.heading = Some(
+                        n.attribute((TEXTNS, "outline-level"))
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(1),
+                    );
+                }
+                p.page_break = name == "PB";
+                p.list = level.map(|level| ListItem {
+                    level,
+                    ..Default::default()
+                });
+                self.inline(n, p, &Font::default(), None)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn push(&mut self, p: &mut Paragraph, f: &Font, l: Option<&Link>, text: &str) -> io::Result<()> {
+        self.charge(text.len() + 256 + l.map_or(0, |v| v.target.len()))?;
+        p.push(text, f.clone());
+        if let Some(r) = p.runs.last_mut() {
+            r.link = l.cloned();
+        }
+        Ok(())
+    }
+    fn inline(&mut self, n: Node<'_, '_>, p: &mut Paragraph, f: &Font, l: Option<&Link>) -> io::Result<()> {
+        if n.is_text() {
+            return self.push(p, f, l, n.text().unwrap_or_default());
+        }
+        let mut font = f;
+        let link;
+        let mut target = l;
+        if n.tag_name().namespace() == Some(TEXTNS) {
+            match n.tag_name().name() {
+                "s" => {
+                    let count = n
+                        .attribute((TEXTNS, "c"))
+                        .unwrap_or("1")
+                        .parse::<usize>()
+                        .map_err(|_| invalid("ODT spaces"))?;
+                    if count == 0 || count > 1 << 20 || count > self.remaining {
+                        return Err(invalid("ODT space limit"));
+                    }
+                    return self.push(p, f, l, &" ".repeat(count));
+                }
+                "tab" => return self.push(p, f, l, "\t"),
+                "line-break" => {
+                    p.line_break();
+                    return Ok(());
+                }
+                "span" => {
+                    if let Some(v) = n
+                        .attribute((TEXTNS, "style-name"))
+                        .and_then(|k| self.styles.get(k))
+                    {
+                        font = v;
+                    }
+                    if !n.has_children() {
+                        return self.push(p, font, l, "");
+                    }
+                }
+                "a" => {
+                    let v = n.attribute((XLINK, "href")).unwrap_or_default();
+                    link = Link {
+                        internal: v.starts_with('#'),
+                        target: v.strip_prefix('#').unwrap_or(v).into(),
+                    };
+                    target = Some(&link);
+                    if !n.has_children() {
+                        return self.push(p, f, target, "");
+                    }
+                }
+                "note" => {
+                    if let Some(b) = n.children().find(|v| v.has_tag_name((TEXTNS, "note-body"))) {
+                        let mut tmp = Paragraph::default();
+                        self.inline(b, &mut tmp, &Font::default(), None)?;
+                        p.push("", Font::default());
+                        if let Some(r) = p.runs.last_mut() {
+                            r.note = Some(Box::new(Note {
+                                endnote: n.attribute((TEXTNS, "note-class")) == Some("endnote"),
+                                runs: tmp.runs,
+                                ..Default::default()
+                            }));
+                        }
+                    }
+                    return Ok(());
+                }
+                "page-number" => p.field = Some(Field::Page),
+                "page-count" => p.field = Some(Field::Pages),
+                "date" => p.field = Some(Field::Date),
+                "file-name" => p.field = Some(Field::Filename),
+                _ => {}
+            }
+        } else if n.tag_name().namespace() == Some(DRAW) {
+            let href = n.attribute((XLINK, "href")).unwrap_or_default();
+            let key = href.strip_prefix("./").unwrap_or(href);
+            if n.has_tag_name((DRAW, "image"))
+                && let Some(b) = self.parts.get(key)
+            {
+                self.charge(b.len())?;
+                p.picture = Some(Picture::new(b, Default::default())?);
+            }
+            if n.has_tag_name((DRAW, "object"))
+                && let Some(b) = self.parts.get(&format!("{key}/content.xml"))
+            {
+                self.charge(b.len())?;
+                od_math(parse(b)?.root_element(), p);
+            }
+        }
+        for c in n.children() {
+            self.inline(c, p, font, target)?;
+        }
+        Ok(())
+    }
+}
+fn od_math(n: Node<'_, '_>, p: &mut Paragraph) {
+    if n.tag_name().namespace() == Some("http://www.w3.org/1998/Math/MathML") {
+        let children = || {
+            n.children()
+                .filter(|c| c.is_element())
+                .filter_map(|c| c.text())
+                .map(String::from)
+        };
+        let name = n.tag_name().name();
+        let atom = match name {
+            "mfrac" | "msup" => {
+                let mut items = children();
+                items.next().zip(items.next()).map(|(a, b)| {
+                    if name == "mfrac" {
+                        Atom::Fraction(a, b)
+                    } else {
+                        Atom::Power(a, b)
+                    }
+                })
+            }
+            "mi" => n.text().map(|s| Atom::Identifier(s.into())),
+            "mn" => n.text().map(|s| Atom::Number(s.into())),
+            "mo" => n.text().map(|s| Atom::Operator(s.into())),
+            _ => None,
+        };
+        if let Some(a) = atom {
+            p.formula.push(a);
+            return;
+        }
+    }
+    for c in n.children().filter(|v| v.is_element()) {
+        od_math(c, p);
     }
 }

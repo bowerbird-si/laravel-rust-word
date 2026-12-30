@@ -883,3 +883,59 @@ upstream = "OpenDocument heading text"
 status = "diverged"
 reason = "Writes more than PHP. Preserve tabs, repeated spaces and line breaks in headings with OpenDocument elements."
 core = false
+
+[[ability]]
+id = "odt-read-format"
+upstream = "OpenDocument odt-read-format"
+status = "diverged"
+reason = "Reads more than PHP. Keep text span formatting."
+core = false
+
+[[ability]]
+id = "odt-read-table"
+upstream = "OpenDocument odt-read-table"
+status = "diverged"
+reason = "Reads more than PHP. Recover table rows and cells."
+core = false
+
+[[ability]]
+id = "odt-read-list"
+upstream = "OpenDocument odt-read-list"
+status = "diverged"
+reason = "Reads more than PHP. Keep list items and nested levels."
+core = false
+
+[[ability]]
+id = "odt-read-link"
+upstream = "OpenDocument odt-read-link"
+status = "diverged"
+reason = "Reads more than PHP. Retain the destination and display text."
+core = false
+
+[[ability]]
+id = "odt-read-picture"
+upstream = "OpenDocument odt-read-picture"
+status = "diverged"
+reason = "Reads more than PHP. Load the referenced image within package limits."
+core = false
+
+[[ability]]
+id = "odt-read-break"
+upstream = "OpenDocument odt-read-break"
+status = "diverged"
+reason = "Reads more than PHP. Keep page and line breaks."
+core = false
+
+[[ability]]
+id = "odt-read-field"
+upstream = "OpenDocument odt-read-field"
+status = "diverged"
+reason = "Reads more than PHP. Identify page and date fields."
+core = false
+
+[[ability]]
+id = "odt-read-note"
+upstream = "OpenDocument odt-read-note"
+status = "diverged"
+reason = "Reads more than PHP. Keep the note body at its reference."
+core = false

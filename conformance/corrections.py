@@ -624,3 +624,95 @@ def od_writer(case,expected):
             visit(c)
     visit(tree)
     return sorted(rules)
+
+
+def od_reader(case,want):
+    if case.get("read")!="ODText" or "body" in case or not case.get("nodes"):
+        return []
+    import re
+    rules=set()
+    def inline(nodes,style):
+        runs=[]
+        for n in nodes:
+            kind,args,children=(n+[[],[]])[:3]
+            if kind=="TextBreak":
+                runs.extend({"kind":"TextBreak"} for _ in range(args[0]))
+            elif kind in ("Footnote","Endnote"):
+                runs.append({"kind":kind,"Elements":inline(children,False)})
+            elif kind=="Text":
+                value=args[0]
+                tokens=[v for v in re.split(r"( {2,}|^ | $|\t|\n)",value) if v] or [""]
+                for v in tokens:
+                    if v=="\n":
+                        runs.append({"kind":"TextBreak"})
+                        continue
+                    run={"kind":"Text","Text":v}
+                    if style and len(args)>1 and isinstance(args[1],dict):
+                        for key,dest in (("bold","isBold"),("italic","isItalic"),("size","getSize"),("color","getColor")):
+                            if args[1].get(key):
+                                run[dest]=args[1][key]
+                    runs.append(run)
+            else:
+                raise ValueError("unexpected span")
+        return runs
+    def from_node(n,style=False):
+        kind,args,children=(n+[[],[]])[:3]
+        if kind=="ListItem":
+            return {"kind":"ListItem","Text":args[0].replace("\n",""),"Depth":args[1]}
+        if kind=="Title":
+            return {"kind":"Title","Text":args[0],"Depth":str(args[1])}
+        if kind=="Field":
+            return {"kind":"Field"}
+        if kind=="Table":
+            rows=[]
+            for row in children:
+                cells=[{"kind":"Cell","Elements":[from_node(v) for v in cell[2]]} for cell in row[2]]
+                rows.append({"kind":"Row","Cells":cells})
+            return {"kind":"Table","Rows":rows}
+        if kind=="Image":
+            runs=[{"kind":"Image"}]
+        elif kind=="Link":
+            runs=[{"kind":"Link","Text":args[1],"Source":args[0]}]
+        else:
+            runs=inline(children if kind=="TextRun" else [n],style)
+        return {"kind":"TextRun","Text":"".join(r["Text"] for r in runs if r["kind"]=="Text"),"Elements":runs}
+    for section,s in zip(case["nodes"],want.get("Sections",[])):
+        items=s.get("Elements",[])
+        pos=0
+        for n in section[2]:
+            kind,args,children=(n+[[],[]])[:3]
+            if kind in ("Header","Footer","Bookmark"):
+                continue
+            if kind=="TextBreak":
+                pos+=args[0]
+                continue
+            if kind in ("Table","ListItem","TextBox","Field"):
+                extra=[from_node(c) for c in children] if kind=="TextBox" else [from_node(n)]
+                items[pos:pos]=extra
+                pos+=len(extra)
+                rules.add({"Table":"odt-read-table","ListItem":"odt-read-list","TextBox":"odt-text-box","Field":"odt-read-field"}[kind])
+                continue
+            if pos>=len(items):
+                break
+            item=items[pos]
+            if kind=="Link" and item=={"kind":"Text","Text":args[1]}:
+                items[pos]=from_node(n)
+                rules.add("odt-read-link")
+            if kind in ("Image","PageBreak") and item=={"kind":"Text","Text":""}:
+                items[pos]=from_node(n) if kind=="Image" else {"kind":"PageBreak"}
+                rules.add("odt-read-picture" if kind=="Image" else "odt-read-break")
+            if kind in ("Text","TextRun") and item["kind"]=="TextRun":
+                expected=from_node(n,True)
+                original="".join(v[1][0] for v in (children if kind=="TextRun" else [n]) if v[0]=="Text")
+                if item["Text"]==original and all(v["kind"]=="Text" for v in item.get("Elements",[])) and item!=expected:
+                    if any(c[0] in ("Footnote","Endnote") for c in children):
+                        rules.add("odt-read-note")
+                    if any(v["kind"]=="TextBreak" for v in expected["Elements"]):
+                        rules.add("odt-read-break")
+                    if any(len(v)>2 for v in expected["Elements"] if v["kind"]=="Text"):
+                        rules.add("odt-read-format")
+                    items[pos]=expected
+            pos+=1
+        if items:
+            s["Elements"]=items
+    return sorted(rules)
