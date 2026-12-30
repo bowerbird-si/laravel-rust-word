@@ -2,6 +2,8 @@
 /// PhpWord document. Start with `Document::default()`.
 #[derive(Default, Debug, Clone)]
 pub struct Document {
+    /// Advisory Word editing mode. No encryption.
+    pub editing: Option<String>,
     /// Sections in display order.
     pub sections: Vec<Section>,
     /// Named character styles in registration order.

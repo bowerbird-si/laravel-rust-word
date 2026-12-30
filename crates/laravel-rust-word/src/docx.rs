@@ -75,7 +75,7 @@ fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize) -> io::Result<()>
         x.push_str("<w:p><w:pPr>");
         prop(x, "pStyle", p.style.as_deref())?;
         x.push_str("</w:pPr>");
-        crate::math::write(x,&p.formula)?;
+        crate::math::write(x, &p.formula)?;
         if let Some(chart) = &p.chart {
             id += 1;
             chart.inline(x, id);
@@ -128,6 +128,19 @@ impl Document {
         );
         let mut types = TYPESSTART.to_owned();
         let mut rels = RELSSTART.to_owned() + &relation("styles", "styles", "styles.xml");
+        if let Some(mode) = &self.editing {
+            if !matches!(
+                mode.as_str(),
+                "none" | "readOnly" | "comments" | "trackedChanges" | "forms"
+            ) {
+                return Err(invalid("invalid editing mode"));
+            }
+            rels.push_str(&relation("settings", "settings", "settings.xml"));
+            types.push_str(&format!(
+                r#"<Override PartName="/word/settings.xml" ContentType="{CONTENTTYPE}settings+xml"/>"#
+            ));
+            parts.insert("word/settings.xml".into(),format!(r#"<w:settings xmlns:w="{WORDNS}"><w:documentProtection w:edit="{mode}" w:enforcement="1"/></w:settings>"#).into_bytes());
+        }
         let mut styles = STYLESSTART.to_owned();
         for (name, f) in &self.fonts {
             styles.push_str(r#"<w:style w:type="character" w:styleId=""#);
