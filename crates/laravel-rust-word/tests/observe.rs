@@ -206,6 +206,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
             line_height: opt["lineHeight"].as_f64(),
             line_rule: s(&opt["lineRule"]).into(),
             fill: s(&opt["fill"]).into(),
+            border_bottom_color: s(&opt["borderBottomColor"]).into(),
             border_bottom_size: opt["borderBottomSize"].as_u64().unwrap_or_default() as u16,
             indentation: opt["indentation"].as_object().map(|_| {
                 let val = |k: &str| integer(&opt["indentation"][k]).unwrap_or_default();

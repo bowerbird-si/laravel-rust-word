@@ -410,6 +410,7 @@ impl Import<'_, '_> {
                         after: Some(120),
                         line_height: Some(1.),
                         border_bottom_size: 1,
+                        border_bottom_color: "000000".into(),
                         ..Default::default()
                     };
                     p.push(

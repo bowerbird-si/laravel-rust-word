@@ -834,3 +834,45 @@ upstream = "HTML text nodes"
 status = "diverged"
 reason = "Reads more than PHP. Preserve embedded newlines inside text nodes."
 core = false
+
+[[ability]]
+id = "odt-field-parent"
+upstream = "OpenDocument odt-field-parent"
+status = "diverged"
+reason = "PHP writes invalid XML here. A field span belongs inside a paragraph."
+core = false
+
+[[ability]]
+id = "odt-inline-break"
+upstream = "OpenDocument odt-inline-break"
+status = "diverged"
+reason = "PHP writes invalid XML here. Use text:line-break rather than a nested paragraph."
+core = false
+
+[[ability]]
+id = "odt-real-list"
+upstream = "OpenDocument odt-real-list"
+status = "diverged"
+reason = "Writes more than PHP. Keep simple list items with their style and nesting."
+core = false
+
+[[ability]]
+id = "odt-note"
+upstream = "OpenDocument odt-note"
+status = "diverged"
+reason = "Writes more than PHP. Keep footnotes at their reference."
+core = false
+
+[[ability]]
+id = "odt-text-box"
+upstream = "OpenDocument odt-text-box"
+status = "diverged"
+reason = "Writes more than PHP. Keep text box contents in a named section."
+core = false
+
+[[ability]]
+id = "odt-literal-newline"
+upstream = "OpenDocument odt-literal-newline"
+status = "diverged"
+reason = "Writes more than PHP. Preserve embedded newlines using explicit line breaks."
+core = false

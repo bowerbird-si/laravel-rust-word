@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import od_writer, html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -22,7 +22,7 @@ NS = {"urn:schemas-microsoft-com:vml":"v", "urn:schemas-microsoft-com:office:off
       "http://www.w3.org/XML/1998/namespace": "xml"}
 NS.update({"http://schemas.microsoft.com/office/word/2010/wordml":"w14","urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
            "http://www.w3.org/1999/xlink": "xlink", "http://www.w3.org/1998/Math/MathML": ""})
-NS.update({"urn:schemas-microsoft-com:office:word":"w10",
+NS.update({"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0":"svg","urn:schemas-microsoft-com:office:word":"w10",
            "http://schemas.openxmlformats.org/drawingml/2006/picture":"pic",
            "http://schemas.openxmlformats.org/package/2006/metadata/core-properties":"cp",
            "http://purl.org/dc/elements/1.1/":"dc", "http://purl.org/dc/terms/":"dcterms"})
@@ -182,6 +182,8 @@ def read_elements(blocks,kind):
                 if kind=="HTML":
                     for cell in cells:
                         del cell["Width"]
+                        if not cell["Elements"]:
+                            cell["Elements"]=[{"kind":"TextRun","Text":""}]
                 rows.append({"kind":"Row","Cells":cells})
             result.append({"kind":"Table","Rows":rows})
             continue
@@ -202,7 +204,9 @@ def read_elements(blocks,kind):
             children.append({"kind":"TextBox","Elements":read_elements(p["box"],kind)})
         if p["math"]:
             children.append({"kind":"Formula","Atoms":p["math"]})
-        if kind=="HTML" and p["plain"] and len(children)==1 and children[0]["kind"]=="Text":
+        if kind=="HTML" and not children:
+            result.append({"kind":"TextRun","Text":""})
+        elif kind=="HTML" and p["plain"] and len(children)==1 and children[0]["kind"]=="Text":
             result.append(children[0])
         elif p["heading"] is not None:
             result.append({"kind":"Title","Depth":str(p["heading"]),"Text":text})
@@ -560,14 +564,14 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("odt-list","odt-image","odt-table","odt-page","odt-field","odt-link","odt-change","odt-ruby","odt-note","odt-title","odt-header","odt-line","import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             want,read_rules=word_reader(case,want)
             if case.get("read")=="HTML" and case.get("input")=="plain" and want=={"kind":"PhpWord","Sections":[{"kind":"Section"}]}:
                 want["Sections"][0]["Elements"]=[{"kind":"Text","Text":"plain"}]
                 read_rules.append("html-body-text")
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + html_input(case,want) + html_reader(case,want)
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + od_writer(case,want) + html_input(case,want) + html_reader(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

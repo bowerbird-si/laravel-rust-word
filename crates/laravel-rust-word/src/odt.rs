@@ -1,6 +1,6 @@
 use crate::{
     Document, Font, convert,
-    docx::{MAX, invalid, literal},
+    docx::{MAX, invalid},
     odparts::*,
     template::{parse, unpack},
 };
@@ -11,95 +11,8 @@ use std::{
 impl Document {
     /// Save OpenDocument text as in ODText, e.g. `doc.odt()?`.
     pub fn odt(&self) -> io::Result<Vec<u8>> {
-        let mut styles = format!("<office:document-content {ODNS}><office:automatic-styles>");
-        let mut body = String::from("<office:body><office:text><text:tracked-changes/>");
-        let mut index = 0;
-        let mut para = 0;
-        let mut objects = Vec::new();
-        let mut object_bytes = 0;
-        let mut manifest = ODMANIFEST.trim_end_matches("</manifest:manifest>").to_string();
-        for (i, s) in self.sections.iter().enumerate() {
-            let n = i + 1;
-            body.push_str(&format!(r#"<text:section text:name="Section{n}" text:style-name="Section{n}"><text:p text:style-name="SB{n}"/>"#));
-            styles.push_str(&format!(r#"<style:style style:name="Section{n}" style:family="section"/><style:style style:name="SB{n}" style:family="paragraph"/>"#));
-            for p in &s.paragraphs {
-                if !p.formula.is_empty() {
-                    let id = objects.len();
-                    if id >= 4090 {
-                        return Err(invalid("ODT object count"));
-                    }
-                    let xml = crate::math::mathml(&p.formula)?;
-                    object_bytes += xml.len();
-                    if object_bytes > MAX {
-                        return Err(invalid("ODT object limit"));
-                    }
-                    objects.push(xml);
-                    manifest.push_str(&format!(r#"<manifest:file-entry manifest:full-path="Formula{id}/" manifest:media-type="application/vnd.oasis.opendocument.formula"/><manifest:file-entry manifest:full-path="Formula{id}/content.xml" manifest:media-type="text/xml"/>"#));
-                    styles.push_str(&format!(
-                        r#"<style:style style:name="OB{id}" style:family="paragraph"/>"#
-                    ));
-                    body.push_str(&format!(r#"<text:p text:style-name="OB{id}"><draw:frame text:anchor-type="as-char"><draw:object xlink:href="Formula{id}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame></text:p>"#));
-                    if p.runs.is_empty() {
-                        continue;
-                    }
-                }
-                para += 1;
-                styles.push_str(&format!(
-                    r#"<style:style style:name="P{para}" style:family="paragraph"/>"#
-                ));
-                body.push_str(&format!(r#"<text:p text:style-name="P{para}">"#));
-                for r in &p.runs {
-                    index += 1;
-                    let f = &r.font;
-                    styles.push_str(&format!(
-                        r#"<style:style style:name="T{index}" style:family="text"><style:text-properties"#
-                    ));
-                    if f.bold == Some(true) {
-                        styles.push_str(r#" fo:font-weight="bold""#)
-                    }
-                    if f.italic == Some(true) {
-                        styles.push_str(r#" fo:font-style="italic""#)
-                    }
-                    if let Some(size) = f.size.filter(|s| (0.5..=819.).contains(s)) {
-                        styles.push_str(&format!(" fo:font-size=\"{size}pt\""))
-                    }
-                    if let Some(c) = f
-                        .colour
-                        .as_ref()
-                        .filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
-                    {
-                        styles.push_str(&format!(" fo:color=\"#{c}\""))
-                    }
-                    styles.push_str("/></style:style>");
-                    body.push_str(&format!(r#"<text:span text:style-name="T{index}">"#));
-                    let mut start = 0;
-                    for (j, ch) in r.text.match_indices([' ', '\t', '\n']) {
-                        literal(&mut body, &r.text[start..j])?;
-                        body.push_str(match ch {
-                            " " => "<text:s/>",
-                            "\t" => "<text:tab/>",
-                            _ => "<text:line-break/>",
-                        });
-                        start = j + 1;
-                        if body.len() > MAX {
-                            return Err(invalid("ODT output limit"));
-                        }
-                    }
-                    literal(&mut body, &r.text[start..])?;
-                    body.push_str("</text:span>");
-                    if styles.len() + body.len() + manifest.len() + object_bytes > MAX {
-                        return Err(invalid("ODT output limit"));
-                    }
-                }
-                body.push_str("</text:p>")
-            }
-            body.push_str("</text:section>")
-        }
-        styles.push_str("</office:automatic-styles>");
-        body.push_str("</office:text></office:body></office:document-content>");
-        if styles.len() + body.len() + manifest.len() + object_bytes > MAX {
-            return Err(invalid("ODT output limit"));
-        }
+        let w = crate::odwrite::Odf::render(self)?;
+        let (styles, body, mut manifest, objects) = (w.styles, w.body, w.manifest, w.objects);
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
         zip.start_file(
@@ -113,6 +26,10 @@ impl Document {
         for (i, xml) in objects.iter().enumerate() {
             zip.start_file(format!("Formula{i}/content.xml"), options)?;
             zip.write_all(xml.as_bytes())?;
+        }
+        for (i, p) in w.pictures.iter().enumerate() {
+            zip.start_file(format!("Pictures/section_image{}.{}", i + 1, p.kind), options)?;
+            zip.write_all(p.bytes())?;
         }
         zip.start_file("content.xml", options)?;
         zip.write_all(styles.as_bytes())?;

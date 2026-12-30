@@ -63,6 +63,8 @@ pub struct ParagraphFormat {
     pub fill: String,
     /// Bottom border in eighths of a point.
     pub border_bottom_size: u16,
+    /// Optional six-digit bottom border colour.
+    pub border_bottom_color: String,
 }
 impl ParagraphFormat {
     pub(crate) fn write(&self, x: &mut String, list: Option<(usize, u8)>) -> io::Result<()> {
@@ -84,8 +86,12 @@ impl ParagraphFormat {
             ));
         }
         if self.border_bottom_size != 0 {
+            x.push_str("<w:pBdr><w:bottom");
+            if crate::html::rgb(&self.border_bottom_color) {
+                x.push_str(&format!(r#" w:color="{}""#, self.border_bottom_color));
+            }
             x.push_str(&format!(
-                r#"<w:pBdr><w:bottom w:color="000000" w:val="single" w:sz="{}"/></w:pBdr>"#,
+                r#" w:val="single" w:sz="{}"/></w:pBdr>"#,
                 self.border_bottom_size
             ));
         }

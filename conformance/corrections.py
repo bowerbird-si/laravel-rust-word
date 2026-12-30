@@ -430,20 +430,68 @@ def html_reader(case,want):
     if case.get("read")!="HTML" or not case.get("nodes"):
         return []
     rules=set()
+    def box(node):
+        k,a,children=(node+[[],[]])[:3]
+        if k=="Field":
+            return []
+        runs=[]
+        for n in children if k=="TextRun" else [node]:
+            t,v=n[:2]
+            if t=="TextBreak":
+                runs.extend({"kind":"TextBreak"} for _ in range(v[0]))
+            elif t=="Image":
+                runs.append({"kind":"Image"})
+            elif t=="Link":
+                runs.append({"kind":"Link","Source":v[0],"Text":v[1]})
+            elif t in ("ListItem","Text"):
+                if not v[0] and k=="TextRun":
+                    continue
+                run={"kind":"Text","Text":v[0] or "\xa0"}
+                if t=="Text":
+                    for key,dest in (("bold","isBold"),("italic","isItalic"),("size","getSize"),("color","getColor")):
+                        if v[1].get(key):
+                            run[dest]=str(v[1][key]) if key=="size" else v[1][key]
+                runs.append(run)
+            else:
+                raise ValueError("unexpected box content")
+        item={"kind":"TextRun","Text":"".join(r["Text"] for r in runs if r["kind"]=="Text")}
+        if runs:
+            item["Elements"]=runs
+        return [item]
     def adjust(nodes,items):
-        nodes=[n for n in nodes if n[0] not in ("Field","Header","Footer")]
-        for n,item in zip(nodes,items):
+        pos=0
+        for n in nodes:
             kind,args,children=(n+[[],[]])[:3]
+            if kind in ("Field","Header","Footer") or kind=="Title" and args==["",0]:
+                continue
+            if kind=="TextBox":
+                for child in children:
+                    extra=box(child)
+                    items[pos:pos]=extra
+                    pos+=len(extra)
+                    if extra:
+                        rules.add("html-text-box")
+                continue
+            if pos>=len(items):
+                return
+            item=items[pos]
+            pos+=1
             if kind=="Table" and item["kind"]=="Table":
                 for row,r in zip(children,item.get("Rows",[])):
                     for cell,c in zip(row[2],r.get("Cells",[])):
                         adjust(cell[2],c.get("Elements",[]))
+            if kind in ("Title","ListItem"):
+                if item["kind"]=="Text" and "\n" in args[0] and item["Text"]==args[0].replace("\n",""):
+                    item["Text"]=args[0]
+                    rules.add("read-html-newlines")
+                kind="Text"
+                n=["Text",args]
             if kind not in ("Text","Link","TextRun") or item["kind"]!="TextRun":
                 continue
             runs=item.get("Elements",[])
             before="".join(v.get("Text","") for v in runs if v["kind"]=="Text")
             original=children if kind=="TextRun" else [n]
-            for child,v in zip((u for u in original if u[0] in ("Text","Link")),(v for v in runs if v["kind"] in ("Text","Link"))):
+            for child,v in zip((u for u in original if u[0] in ("Text","Link") and (kind!="TextRun" or u[1][0])),(v for v in runs if v["kind"] in ("Text","Link"))):
                 if child[0]!=v["kind"]:
                     continue
                 text=child[1][int(child[0]=="Link")]
@@ -457,4 +505,117 @@ def html_reader(case,want):
                 item["Text"]="".join(v.get("Text","") for v in runs if v["kind"]=="Text")
     for section,s in zip(case["nodes"],want.get("Sections",[])):
         adjust(section[2],s.get("Elements",[]))
+    return sorted(rules)
+
+
+def od_writer(case,expected):
+    """Cover missing ODT body children independently of style and section numbering."""
+    if case.get("format")!="ODText" or case.get("read") or "content.xml" not in expected:
+        return []
+    import re
+    rules=set()
+    def parts(value):
+        output=[]
+        for token in re.split(r"( +|\t|\n)",value):
+            if not token:
+                continue
+            if token=="\n":
+                output.append(["text:line-break",[]])
+            elif token=="\t":
+                output.append(["text:tab",[]])
+            elif token.startswith(" "):
+                if len(token)>1:
+                    output.append(["text:s",{"text:c":str(len(token))}])
+                else:
+                    output.append(["text:s",[]])
+            else:
+                output.append(token)
+        return output
+    def additional(n):
+        k,a,children=(n+[[],[]])[:3]
+        if k=="ListItem":
+            node=["text:p",[],["text:span",[],*parts(a[0])]]
+            for _ in range((a[1] or 0)+1):
+                node=["text:list",{"text:style-name":"List"+str((a[3] or {}).get("listType","") if len(a)>3 else "")},["text:list-item",[],node]]
+            return node
+        if k=="Link":
+            return ["text:p",[],["text:a",{"xlink:href":a[0],"xlink:type":"simple"},*([a[1]] if a[1] else [])]]
+        if k=="Field":
+            name={"PAGE":"page-number","NUMPAGES":"page-count","FILENAME":"file-name","DATE":"date"}[a[0]]
+            attrs=[] if name=="page-count" else {"text:fixed":"false"}
+            if name=="file-name":
+                attrs["text:display"]="name"
+            return ["text:p",[],["text:span",[],["text:"+name,attrs]]]
+        if k=="Image":
+            w=a[1].get("width",6)
+            return ["text:p",{"text:style-name":"IM1"},["draw:frame",{"draw:style-name":"fr1","draw:z-index":"1","text:anchor-type":"as-char","svg:width":f"{w*2.54/96:.14g}cm","svg:height":f"{w*2.54/192:.14g}cm"},["draw:image",{"xlink:href":"Pictures/section_image1.png","xlink:actuate":"onLoad","xlink:show":"embed","xlink:type":"simple"}]]]
+        if k=="Text":
+            return ["text:p",[],["text:span",[],*parts(a[0])]]
+        if k=="TextRun":
+            p=["text:p",{"text:style-name":"Normal"}]
+            for c in children:
+                if c[0]=="TextBreak":
+                    p.extend([["text:line-break",[]] for _ in range(c[1][0])])
+                else:
+                    p.append(additional(c)[2])
+            return p
+        raise ValueError("unhandled ODT box child")
+    count=0
+    def adjust(nodes,parent,index):
+        nonlocal count
+        for n in nodes:
+            kind,args,children=(n+[[],[]])[:3]
+            if kind in ("Header","Footer","Bookmark"):
+                continue
+            if kind=="ListItem":
+                parent.insert(index,additional(n))
+                rules.add("odt-real-list")
+            if kind=="TextBox":
+                count+=1
+                parent.insert(index,["text:section",{"text:name":"Frame"+str(count)},*[additional(c) for c in children]])
+                rules.add("odt-text-box")
+            if index>=len(parent):
+                return
+            node=parent[index]
+            if kind=="Field" and node[0]=="text:span":
+                parent[index]=["text:p",[],node]
+                rules.add("odt-field-parent")
+            if kind=="Table" and node[0]=="table:table":
+                count+=1
+                for row,r in zip(children,(c for c in node[2:] if c[0]=="table:table-row")):
+                    for cell,c in zip(row[2],r[2:]):
+                        adjust(cell[2],c,2)
+            if kind=="TextRun" and node[0]=="text:p":
+                for j,part in enumerate(node[2:],2):
+                    if part==["text:p",{"text:style-name":"Standard"}]:
+                        node[j]=["text:line-break",[]]
+                        rules.add("odt-inline-break")
+                for c in children:
+                    if c[0]=="Footnote":
+                        node.append(["text:note",{"text:note-class":"footnote"},["text:note-citation",[],"1"],["text:note-body",[],["text:p",[],*[additional(v)[2] for v in c[2]]]]])
+                        rules.add("odt-note")
+            index+=1
+    tree=expected["content.xml"][1][2]
+    for section,part in zip(case.get("nodes",[]),tree[3:]):
+        if len(section)>2:
+            adjust(section[2],part,3)
+    def visit(node):
+        if not isinstance(node,list):
+            return
+        if node[0]=="text:span" and any(isinstance(v,str) and "\n" in v for v in node[2:]):
+            output=[]
+            for v in node[2:]:
+                if isinstance(v,str):
+                    for i,line in enumerate(v.split("\n")):
+                        if i:
+                            output.append(["text:line-break",[]])
+                        if line:
+                            output.append(line)
+                else:
+                    output.append(v)
+            node[2:]=output
+            rules.add("odt-literal-newline")
+        for c in node[2:]:
+            visit(c)
+    visit(tree)
     return sorted(rules)

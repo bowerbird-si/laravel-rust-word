@@ -71,6 +71,7 @@ pub use reader::ReadOptions;
 
 mod odparts;
 mod odt;
+mod odwrite;
 
 mod chart;
 mod legacy;
