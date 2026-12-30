@@ -46,8 +46,13 @@ pub struct Picture {
 impl Picture {
     /// Read an encoded image from memory without following external references.
     pub fn new(data: &[u8], frame: Frame) -> io::Result<Self> {
-        if data.len() > 16 << 20 {
-            return Err(invalid("image too large"));
+        Self::with_limits(data, frame, Default::default())
+    }
+    /// Validate a picture with lower byte and pixel ceilings.
+    pub fn with_limits(data: &[u8], frame: Frame, limits: crate::PackageLimits) -> io::Result<Self> {
+        let limits = limits.effective();
+        if data.len() > limits.image_bytes {
+            return Err(crate::limits::limit("image bytes", limits.image_bytes));
         }
         let reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
         let kind = match reader.format() {
@@ -57,8 +62,8 @@ impl Picture {
             _ => return Err(invalid("invalid image format")),
         };
         let (width, height) = reader.into_dimensions().map_err(|_| invalid("invalid image"))?;
-        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 32_000_000 {
-            return Err(invalid("image dimension limit"));
+        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > limits.pixels as u64 {
+            return Err(crate::limits::limit("pixels", limits.pixels));
         }
         let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
         let mut limits = image::Limits::default();

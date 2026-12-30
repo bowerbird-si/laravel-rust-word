@@ -21,6 +21,7 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
     let mut parts = Parts::new();
     let mut seen = HashSet::new();
     let mut left = limits.expanded_bytes;
+    let (mut nodes, mut rels) = (0, 0);
     for i in 0..zip.len() {
         let mut f = zip.by_index(i)?;
         let raw = f.name()?;
@@ -50,6 +51,41 @@ pub(crate) fn unpack(data: &[u8], limits: crate::PackageLimits) -> io::Result<Pa
             return Err(invalid("ZIP size mismatch"));
         }
         left -= size;
+        let key = name.to_ascii_lowercase();
+        if key.ends_with(".xml") || key.ends_with(".rels") {
+            let doc = parse(&buf)?;
+            for n in doc.descendants().skip(1) {
+                nodes += 1;
+                if nodes > limits.nodes {
+                    return Err(limit("nodes", limits.nodes));
+                }
+                if n.is_element() {
+                    if n.ancestors().nth(limits.depth + 1).is_some() {
+                        return Err(limit("depth", limits.depth));
+                    }
+                    if n.attributes().len() > limits.attributes {
+                        return Err(limit("attributes", limits.attributes));
+                    }
+                    if key.ends_with(".rels") && n.tag_name().name() == "Relationship" {
+                        rels += 1;
+                        if rels > limits.relationships {
+                            return Err(limit("relationships", limits.relationships));
+                        }
+                    }
+                }
+            }
+        } else if key.starts_with("word/media/") || key.starts_with("pictures/") {
+            if buf.len() > limits.image_bytes {
+                return Err(limit("image bytes", limits.image_bytes));
+            }
+            if let Ok((w, h)) = image::ImageReader::new(std::io::Cursor::new(&buf))
+                .with_guessed_format()?
+                .into_dimensions()
+                && u64::from(w) * u64::from(h) > limits.pixels as u64
+            {
+                return Err(limit("pixels", limits.pixels));
+            }
+        }
         parts.insert(name, buf);
     }
     Ok(parts)
@@ -68,14 +104,18 @@ pub(crate) fn parse(b: &[u8]) -> io::Result<roxmltree::Document<'_>> {
         if n.is_pi() {
             return Err(invalid("XML processing instruction"));
         }
-        if n.attributes().len() > 256 || n.ancestors().nth(129).is_some() {
-            return Err(invalid("XML limit"));
+        if n.attributes().len() > 256 {
+            return Err(crate::limits::limit("attributes", 256));
+        }
+        if n.is_element() && n.ancestors().nth(129).is_some() {
+            return Err(crate::limits::limit("depth", 128));
         }
     }
     Ok(doc)
 }
 /// TemplateProcessor working copy. Preserved parts may include active content.
 pub struct Template {
+    pub(crate) limits: crate::PackageLimits,
     pub(crate) parts: Parts,
     pub(crate) stories: Vec<String>,
     pub(crate) left: String,
@@ -153,6 +193,7 @@ impl Template {
             }
         }
         Ok(Self {
+            limits: limits.effective(),
             parts,
             stories,
             left: "${".into(),
@@ -376,7 +417,11 @@ impl Template {
     }
     /// Finish a copy of the package, e.g. `let bytes=t.save()?;`.
     pub fn save(&self) -> io::Result<Vec<u8>> {
-        pack(&self.parts)
+        let data = pack(&self.parts)?;
+        if data.len() > self.limits.output_bytes {
+            return Err(crate::limits::limit("output bytes", self.limits.output_bytes));
+        }
+        Ok(data)
     }
 }
 impl Template {
@@ -607,6 +652,7 @@ impl Template {
     /// Apply ordered replacements atomically, e.g. `t.set_values(&[("city", "Paris")])?`.
     pub fn set_values(&mut self, values: &[(&str, &str)]) -> io::Result<()> {
         let mut next = Self {
+            limits: self.limits,
             parts: self.parts.clone(),
             stories: self.stories.clone(),
             left: self.left.clone(),
@@ -720,6 +766,7 @@ impl Template {
     /// Missing fields keep their indexed names. Replacement text is literal.
     pub fn fill_rows(&mut self, name: &str, rows: &[&[(&str, &str)]]) -> io::Result<()> {
         let mut next = Self {
+            limits: self.limits,
             parts: self.parts.clone(),
             stories: self.stories.clone(),
             left: self.left.clone(),

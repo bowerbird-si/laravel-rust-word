@@ -3,8 +3,13 @@ use std::io;
 impl Document {
     /// Import RTF groups, e.g. `Document::from_rtf(bytes)?`.
     pub fn from_rtf(bytes: &[u8]) -> io::Result<Self> {
-        if bytes.len() > 32 << 20 {
-            return Err(invalid("RTF input limit"));
+        Self::from_rtf_with_limits(bytes, Default::default())
+    }
+    /// Read RTF with custom input and group-depth ceilings.
+    pub fn from_rtf_with_limits(bytes: &[u8], limits: crate::PackageLimits) -> io::Result<Self> {
+        let limits = limits.effective();
+        if bytes.len() > limits.input_bytes {
+            return Err(crate::limits::limit("input bytes", limits.input_bytes));
         }
         if !bytes.starts_with(br"{\rtf1") {
             if let Ok(v) = std::str::from_utf8(bytes)
@@ -18,7 +23,7 @@ impl Document {
         }
         let mut reader = Reader::default();
         reader.doc.section().paragraph();
-        reader.read(bytes)?;
+        reader.read(bytes, limits.depth)?;
         Ok(reader.doc)
     }
 }
@@ -83,7 +88,7 @@ impl Reader {
         }
         Ok(())
     }
-    fn read(&mut self, b: &[u8]) -> io::Result<()> {
+    fn read(&mut self, b: &[u8], depth: usize) -> io::Result<()> {
         let mut i = 0;
         let mut stack = Vec::new();
         let mut row: Option<RtfRow> = None;
@@ -102,8 +107,8 @@ impl Reader {
             }
             match c {
                 b'{' => {
-                    if stack.len() >= 128 {
-                        return Err(invalid("RTF depth limit"));
+                    if stack.len() >= depth {
+                        return Err(crate::limits::limit("depth", depth));
                     }
                     self.flush()?;
                     self.fallback = 0;

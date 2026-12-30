@@ -126,6 +126,7 @@ struct Import<'a, 'b> {
     checks: usize,
     budget: usize,
     nodes: usize,
+    pub(crate) limits: crate::PackageLimits,
 }
 fn collect(n: NodeRef<'_, Node>) -> String {
     n.descendants()
@@ -160,7 +161,15 @@ impl Document {
 impl HtmlImport<'_> {
     /// Read a complete document or fragment using the HTML5 parser.
     pub fn read(&self, source: &str) -> io::Result<Document> {
-        if source.len() > 32 << 20 || source.matches('<').count() > 500000 {
+        self.read_with_limits(source, Default::default())
+    }
+    /// Apply input, traversal and image budgets to an HTML fragment.
+    pub fn read_with_limits(&self, source: &str, limits: crate::PackageLimits) -> io::Result<Document> {
+        let limits = limits.effective();
+        if source.len() > limits.input_bytes {
+            return Err(crate::limits::limit("input bytes", limits.input_bytes));
+        }
+        if source.matches('<').count() > 500000 {
             return Err(invalid("HTML input limit"));
         }
         let dom = Html::parse_document(source);
@@ -171,7 +180,8 @@ impl HtmlImport<'_> {
             numbers: Vec::new(),
             checks: 0,
             budget: 128 << 20,
-            nodes: 1_000_000,
+            nodes: limits.nodes,
+            limits,
         };
         for node in root
             .descendants()
@@ -258,7 +268,7 @@ impl Import<'_, '_> {
                 frame.float = v.trim().into();
             }
         }
-        let mut pic = Picture::new(&data, frame)?;
+        let mut pic = Picture::with_limits(&data, frame, self.limits)?;
         pic.alt = el.attr("alt").unwrap_or_default().into();
         p.picture = Some(pic);
         Ok(())
@@ -272,8 +282,11 @@ impl Import<'_, '_> {
         depth: usize,
         mut list: Option<(usize, u8)>,
     ) -> io::Result<()> {
-        if depth > 128 || self.nodes == 0 {
-            return Err(invalid("HTML complexity limit"));
+        if depth > self.limits.depth {
+            return Err(crate::limits::limit("depth", self.limits.depth));
+        }
+        if self.nodes == 0 {
+            return Err(crate::limits::limit("nodes", self.limits.nodes));
         }
         self.nodes -= 1;
         if let Node::Text(text) = n.value() {
@@ -304,8 +317,8 @@ impl Import<'_, '_> {
         let mut block = false;
         let mut page_after = false;
         if let Some(el) = ElementRef::wrap(n) {
-            if el.value().attrs().count() > 256 {
-                return Err(invalid("HTML attributes limit"));
+            if el.value().attrs().count() > self.limits.attributes {
+                return Err(crate::limits::limit("attributes", self.limits.attributes));
             }
             let tag = el.value().name();
             let mut css = String::new();

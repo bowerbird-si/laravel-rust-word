@@ -256,6 +256,7 @@ impl Template {
             return Err(invalid("chart limit"));
         }
         let mut tmp = Self {
+            limits: self.limits,
             parts: next,
             stories: self.stories.clone(),
             left: self.left.clone(),

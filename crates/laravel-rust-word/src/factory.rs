@@ -1,7 +1,4 @@
-use crate::{
-    Document,
-    docx::{MAX, invalid},
-};
+use crate::{Document, docx::invalid};
 use std::{
     fs::File,
     io::{self, Read, Seek, Write},
@@ -38,19 +35,25 @@ impl std::str::FromStr for Format {
 impl Format {
     /// Read a bounded byte stream.
     pub fn read(self, src: impl Read) -> io::Result<Document> {
+        self.read_with_limits(src, Default::default())
+    }
+    /// Read a document stream with caller-selected resource ceilings.
+    pub fn read_with_limits(self, src: impl Read, limits: crate::PackageLimits) -> io::Result<Document> {
+        let limits = limits.effective();
         let mut data = Vec::new();
-        src.take(MAX as u64 + 1).read_to_end(&mut data)?;
-        if data.len() > MAX {
-            return Err(crate::limits::limit("input bytes", MAX));
+        src.take(limits.input_bytes as u64 + 1).read_to_end(&mut data)?;
+        if data.len() > limits.input_bytes {
+            return Err(crate::limits::limit("input bytes", limits.input_bytes));
         }
         match self {
-            Self::Word2007 => Document::from_docx(&data),
-            Self::ODText => Document::from_odt(&data),
+            Self::Word2007 => Document::from_docx_with_limits(&data, limits),
+            Self::ODText => Document::from_odt_with_limits(&data, limits),
             Self::MsDoc => Document::from_doc(&data),
-            Self::Rtf => Document::from_rtf(&data),
-            Self::Html => {
-                Document::from_html(std::str::from_utf8(&data).map_err(|_| invalid("invalid HTML encoding"))?)
-            }
+            Self::Rtf => Document::from_rtf_with_limits(&data, limits),
+            Self::Html => crate::HtmlImport::default().read_with_limits(
+                std::str::from_utf8(&data).map_err(|_| invalid("invalid HTML encoding"))?,
+                limits,
+            ),
         }
     }
     /// Open an application-selected file.
@@ -61,6 +64,8 @@ impl Format {
 /// Reusable writer. Caching stages the completed file on disk before delivery.
 #[derive(Default, Debug, Clone)]
 pub struct Writer {
+    /// Limit the serialized bytes delivered to the destination.
+    pub limits: crate::PackageLimits,
     /// Options when writing HTML.
     pub html: crate::HtmlOptions,
     /// Output format.
@@ -81,6 +86,10 @@ impl Writer {
             Format::Rtf => d.rtf()?.into_bytes(),
             Format::MsDoc => return Err(invalid("read-only format")),
         };
+        let max = self.limits.effective().output_bytes;
+        if data.len() > max {
+            return Err(crate::limits::limit("output bytes", max));
+        }
         if !self.use_disk_caching {
             return dst.write_all(&data);
         }

@@ -891,6 +891,7 @@ fn observe(v: &V) -> io::Result<V> {
             format: s(&v["format"]).parse()?,
             use_disk_caching: v["writer"]["useDiskCaching"] == true,
             directory: None,
+            limits: Default::default(),
         };
         let mut bytes = Vec::new();
         writer.write(&d, &mut bytes)?;

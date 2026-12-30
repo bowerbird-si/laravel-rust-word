@@ -20,6 +20,20 @@ pub(crate) fn limit(resource: &'static str, threshold: usize) -> io::Error {
 /// Package budgets in bytes and entry count. Zero uses the built-in ceiling.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PackageLimits {
+    /// Maximum nesting depth (ceiling 128).
+    pub depth: usize,
+    /// Maximum attributes per element (ceiling 256).
+    pub attributes: usize,
+    /// Maximum relationships per package (ceiling 100_000).
+    pub relationships: usize,
+    /// Maximum nodes (ceiling 1_000_000).
+    pub nodes: usize,
+    /// Maximum bytes per image (ceiling 16 << 20).
+    pub image_bytes: usize,
+    /// Maximum pixels per image (ceiling 32_000_000).
+    pub pixels: usize,
+    /// Maximum serialized output bytes (ceiling 128 << 20).
+    pub output_bytes: usize,
     /// Input stream size, at most 32 MiB.
     pub input_bytes: usize,
     /// Maximum expanded bytes in one entry, at most 32 MiB.
@@ -37,6 +51,13 @@ impl PackageLimits {
             entry_bytes: cap(self.entry_bytes, 32 << 20),
             expanded_bytes: cap(self.expanded_bytes, 128 << 20),
             entries: cap(self.entries, 4096),
+            depth: cap(self.depth, 128),
+            attributes: cap(self.attributes, 256),
+            relationships: cap(self.relationships, 100_000),
+            nodes: cap(self.nodes, 1_000_000),
+            image_bytes: cap(self.image_bytes, 16 << 20),
+            pixels: cap(self.pixels, 32_000_000),
+            output_bytes: cap(self.output_bytes, 128 << 20),
         }
     }
 }
