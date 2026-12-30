@@ -16,6 +16,7 @@ impl Paragraph {
     /// Add a hyperlink, preserving the supplied display text.
     pub fn link(&mut self, target: &str, display: &str, internal: bool) -> &mut Self {
         self.runs.push(Run {
+            html_link: false,
             note: None,
             comment: None,
             revision: None,
@@ -34,6 +35,9 @@ impl Link {
     pub(crate) fn destination(&self) -> io::Result<String> {
         if self.target.is_empty() || self.target.contains(['\n', '\r', '\t', '\\', '\0']) {
             return Err(invalid("invalid link"));
+        }
+        if self.target == "#" {
+            return Ok("#".into());
         }
         if self.internal {
             return Ok(format!("#{}", self.target));

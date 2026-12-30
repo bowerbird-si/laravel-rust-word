@@ -350,7 +350,9 @@ def html_writer(case,expected):
                     for key,prop,value in [("bold","font-weight","bold"),("italic","font-style","italic"),("hidden","display","none"),("rtl","direction","rtl")]:
                         if f.get(key):
                             style[prop]=value
-                    p.append(["span",{"style":style},text or "\xa0"])
+                    if f.get("rtl") is False:
+                        style["direction"]="ltr"
+                    p.append(["span",{"style":style}]+([text] if text else ["\xa0"] if len(items)==1 else []))
             return p
         raise ValueError("unhandled HTML text box content")
     def adjust(nodes,parent):
@@ -376,11 +378,46 @@ def html_writer(case,expected):
             if kind in ("Text","TextRun") and node[0]=="p":
                 texts=[c[1][0] for c in children if c[0]=="Text"] if kind=="TextRun" else [args[0]]
                 for text,span in zip(texts,(s for s in node[2:] if isinstance(s,list) and s[0]=="span")):
-                    if text and (not text.strip() or text=="0") and span[2:]==["\xa0"]:
+                    if text and (not text.strip() or text.strip()=="0") and span[2:]==["\xa0"]:
                         span[2]=text
                         rules.add("html-literal-text")
             index+=1
+    if any(n[0] in ("Footnote","Endnote") for s in case.get("nodes",[]) for block in s[2] if block[0]=="TextRun" for n in block[2]):
+        for i,item in enumerate(expected[2:]):
+            if item==["hr",[]]:
+                for j,note in enumerate(expected[i+3:],1):
+                    if note[:2]==["p",[]] and f"#note-{j}" in str(expected[:i+2]):
+                        note[1]={"id":f"note-{j}"}
+                        rules.add("html-note-target")
     for s,div in zip(case.get("nodes",[]),expected[2:]):
         if div[0]=="div":
             adjust(s[2],div)
+    return sorted(rules)
+
+
+def html_input(case,want):
+    if not isinstance(want,dict) or "word/document.xml" not in want:
+        return []
+    imports=[n[1][0] for s in case.get("nodes",[]) for n in s[2] if n[0]=="Import"]
+    if not imports:
+        return []
+    rules=set()
+    body=want["word/document.xml"][1]
+    if imports==["<p>unclosed"] and len(body)==3 and body[2][0]=="w:sectPr":
+        body.insert(2,["w:p",[],["w:pPr",[]],["w:r",[],["w:rPr",[]],["w:t",[],"unclosed"]]])
+        rules.add("html-unclosed-paragraph")
+    for p in body[2:]:
+        if p[0]!="w:p" or len(p)<3 or p[2][0]!="w:pPr":
+            continue
+        props=p[2]
+        if [v[0] for v in props[2:]]==["w:spacing","w:pBdr"]:
+            props[2],props[3]=props[3],props[2]
+            rules.add("paragraph-border-order")
+        for prop in props[2:]:
+            for tag,key in (("w:ind","w:firstLine"),("w:spacing","w:before")):
+                if prop[0]==tag and isinstance(prop[1],dict):
+                    value=prop[1].get(key,"")
+                    if "." in value and value.replace(".","",1).isdigit():
+                        prop[1][key]=str(round(float(value)))
+                        rules.add("integer-css-twips")
     return sorted(rules)

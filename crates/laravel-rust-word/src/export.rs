@@ -213,8 +213,14 @@ fn blocks<'a>(
             if pic.bytes().len() * 4 / 3 + x.len() > MAX {
                 return Err(invalid("HTML image limit"));
             }
+            x.push_str(r#"<img border="0""#);
+            if !pic.alt.is_empty() {
+                x.push_str(r#" alt=""#);
+                literal(x, &pic.alt)?;
+                x.push('"');
+            }
             x.push_str(&format!(
-                r#"<img border="0" style="width:{w}px;height:{h}px" src="data:image/{};base64,"#,
+                r#" style="width:{w}px;height:{h}px" src="data:image/{};base64,"#,
                 pic.kind
             ));
             STANDARD.encode_string(pic.bytes(), x);
@@ -279,6 +285,8 @@ fn inline<'a>(x: &mut String, runs: &'a [Run], mut notes: Option<&mut Vec<&'a No
         }
         if f.rtl {
             css.push("direction:rtl".to_owned());
+        } else if f.ltr {
+            css.push("direction:ltr".to_owned());
         }
         if let Some(n) = f.size.filter(|v| *v > 0. && *v <= 819.) {
             css.push(format!("font-size:{n}pt"));
@@ -304,7 +312,7 @@ fn inline<'a>(x: &mut String, runs: &'a [Run], mut notes: Option<&mut Vec<&'a No
             literal(x, &css.join(";"))?;
             x.push_str("\">");
         }
-        if r.text.is_empty() && !css.is_empty() {
+        if r.text.is_empty() && !css.is_empty() && runs.len() == 1 {
             x.push_str("&#160;");
         } else {
             literal(x, &r.text)?;

@@ -447,7 +447,17 @@ impl<'a> Input<'a> {
                                 .get(&rel.target)
                                 .ok_or_else(|| invalid("missing image"))?;
                             self.charge(raw.len())?;
-                            p.picture = Some(Picture::new(raw, Frame::default())?);
+                            let mut pic = Picture::new(raw, Frame::default())?;
+                            pic.alt = c
+                                .descendants()
+                                .find_map(|el| match el.tag_name().name() {
+                                    "shape" => el.attribute("alt"),
+                                    "docPr" => el.attribute("descr"),
+                                    _ => None,
+                                })
+                                .unwrap_or_default()
+                                .into();
+                            p.picture = Some(pic);
                         }
                         continue;
                     }

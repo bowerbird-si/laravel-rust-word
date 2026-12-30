@@ -44,7 +44,7 @@ pub struct Level {
     /// Marker tab position in twips.
     pub tab_pos: u32,
 }
-fn preset(kind: u8) -> Numbering {
+pub(crate) fn preset(kind: u8) -> Numbering {
     let mut levels = Vec::new();
     for i in 0..9 {
         let (fmt, text) = match kind {

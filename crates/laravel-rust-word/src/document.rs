@@ -180,6 +180,7 @@ impl Paragraph {
     /// Append inline text as in addText, e.g. `p.push("Hi", Font::default())`.
     pub fn push(&mut self, text: &str, font: Font) -> &mut Self {
         self.runs.push(Run {
+            html_link: false,
             note: None,
             comment: None,
             revision: None,
@@ -194,6 +195,8 @@ impl Paragraph {
 /// Text with character formatting. See `Paragraph::push`.
 #[derive(Debug, Clone)]
 pub struct Run {
+    /// Keep paragraph and run formatting on an imported hyperlink.
+    pub html_link: bool,
     /// Reference to a separate note story.
     pub note: Option<Box<crate::Note>>,
     /// Range beginning at this run.
@@ -218,6 +221,8 @@ pub struct Font {
     pub shading: Option<crate::Shading>,
     /// Right-to-left script direction.
     pub rtl: bool,
+    /// Explicit left-to-right text direction for HTML.
+    pub ltr: bool,
     /// Suppress display of this run.
     pub hidden: bool,
     /// Disable proofing of this run.

@@ -140,6 +140,7 @@ pub(crate) fn paragraphs(
         if p.picture.as_ref().is_some_and(|p| p.watermark)
             || p.runs.len() == 1
                 && p.runs[0].link.is_some()
+                && !p.runs[0].html_link
                 && p.style.is_none()
                 && p.list.is_none()
                 && p.format == crate::ParagraphFormat::default()
@@ -420,7 +421,7 @@ pub(crate) fn run(x: &mut String, r: &crate::Run, story: &mut crate::link::Story
         story.hyperlink(x, link)?;
     }
     x.push_str("<w:r>");
-    if r.link.is_none() || r.font != Font::default() {
+    if r.link.is_none() || r.html_link || r.font != Font::default() {
         if story.rtl {
             let mut f = r.font.clone();
             f.rtl = true;

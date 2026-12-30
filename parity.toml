@@ -785,3 +785,31 @@ upstream = "HTML html-field-results"
 status = "diverged"
 reason = "Writes more than PHP. Write the stored result of a field when available. Omit instructions and uncalculated page numbers."
 core = false
+
+[[ability]]
+id = "html-unclosed-paragraph"
+upstream = "HTML html-unclosed-paragraph"
+status = "diverged"
+reason = "Reads more than PHP. Keep the final paragraph when HTML omits the closing tag."
+core = false
+
+[[ability]]
+id = "paragraph-border-order"
+upstream = "HTML paragraph-border-order"
+status = "diverged"
+reason = "PHP writes invalid XML here. Paragraph borders precede spacing."
+core = false
+
+[[ability]]
+id = "integer-css-twips"
+upstream = "HTML integer-css-twips"
+status = "diverged"
+reason = "PHP writes invalid XML here. Round CSS indentation and paragraph spacing to integral twips."
+core = false
+
+[[ability]]
+id = "html-note-target"
+upstream = "HTML note references"
+status = "diverged"
+reason = "Writes more than PHP. Give each footnote paragraph the target ID used by its link."
+core = false

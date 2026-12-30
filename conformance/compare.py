@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -51,7 +51,7 @@ def project(el, links):
         attrs[key] = links.get(value, "unresolved") if key in ("r:id","r:embed","r:link","o:relid") else value
     out = [name, attrs or []]
     def add(text):
-        if text and (text.strip() or name in ("w:t", "w:instrText", "w:delText", "m:t", "text:p", "text:span", "p", "span")):
+        if text and (text.strip() or name=="div" and text=="\xa0" or name in ("w:t", "w:instrText", "w:delText", "m:t", "text:p", "text:span", "p", "span")):
             out.append(text)
     add(el.text)
     for child in el:
@@ -472,6 +472,7 @@ def prepare(c, file):
                 ps.append({kind.lower(): args})
             elif kind == "Import":
                 rec["import"] = args[0]
+                rec["image"]=str(ROOT/"assets"/"tile.png")
             else:
                 unsupported.add(kind)
         return [p for p in ps if p is not None]
@@ -554,11 +555,11 @@ def run(lang, cases, expected, report, samples):
             clone_rules = literal_clone(case, want) if isinstance(want,dict) else []
             if isinstance(want, dict) and "before" in want:
                 want = {**want, **{k: [list(pair) for pair in dict(want[k]).items()] for k in ("before", "after")}}
-            if samples and case["id"] in ("drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
+            if samples and case["id"] in ("import-fragment-1","css-text-indent-1cm","import-input-true","html-table-cell-4","drawing-arrow","drawing-extrusion","drawing-polyline","drawing-curve","drawing-arc","objects-embed","toc-min-2","styles-cascade","titles-level-2","table-style-first-row","notes-counter","notes-footnote","notes-endnote","comments-span","comments-single","docx-ruby","revisions-deleted","revisions-inserted","forms-check","forms-checkbox","forms-dropdown","forms-textinput","controls-date","controls-combobox","controls-dropdownlist","controls-plaintext","template-file-update-true","template-file-update-false","lists-preset-9","numbering-decimal","textbox-frame","settings-zoom-bestfit","settings-proof","revisions-view","language-theme","protection-readonly","links-internal","fields-date","fields-macrobutton","breaks-line-3","page-bordersize","columns-numbering","language-ar-sa","font-shading","table-style-first-row","styles-cascade","titles-level-2","defaults-defaultrtl","properties-standard","properties-inferred","media-repeat","images-placement-4","watermark-header","docx-plain", "odt-plain", "rtf-plain", "docx-runs", "odt-runs", "rtf-runs", "charts-line", "math-expr-2", "values-replace-12", "template-chart-line", "template-image-size-0", "rows-clonerow0", "blocks-cloneblock4", "complex-setcomplexvalue", "tables-bordersize", "odt-math", "odt-unicode", "rtf-unicode", "headers-together", "variables-split", "charts-scatter", "charts-pie", "docx-title", "docx-line", "docx-page", "docx-field","docx-link") and file.exists():
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             want,read_rules=word_reader(case,want)
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want)
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + html_input(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

@@ -39,6 +39,7 @@ impl Paragraph {
     /// Insert a soft break between text runs.
     pub fn line_break(&mut self) -> &mut Self {
         self.runs.push(Run {
+            html_link: false,
             note: None,
             comment: None,
             revision: None,

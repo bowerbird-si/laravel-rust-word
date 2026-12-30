@@ -12,6 +12,8 @@ use std::{
 /// Placement of a picture or text box, in points by default.
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
+    /// Left or right margin for floating images.
+    pub float: String,
     /// Display width, or zero for automatic sizing.
     pub width: f64,
     /// Display height, or zero for automatic sizing.
@@ -30,6 +32,8 @@ pub struct Frame {
 /// Encoded raster image with a validated first frame.
 #[derive(Clone, Debug)]
 pub struct Picture {
+    /// Alternative text for this image.
+    pub alt: String,
     /// Display properties.
     pub frame: Frame,
     /// Use absolute placement in a header.
@@ -64,6 +68,7 @@ impl Picture {
         Ok(Self {
             frame,
             watermark: false,
+            alt: String::new(),
             data: data.into(),
             kind,
             width,
@@ -111,14 +116,20 @@ impl Frame {
             "" => {}
             _ => return Err(invalid("invalid position")),
         }
-        x.push_str(" mso-position-horizontal:left; mso-position-vertical:top; mso-position-horizontal-relative:char; mso-position-vertical-relative:line;");
+        if matches!(self.float.as_str(), "left" | "right") {
+            x.push_str(&format!(" mso-position-horizontal:{}; mso-position-vertical:top; mso-position-horizontal-relative:margin; mso-position-vertical-relative:line;",self.float));
+        } else {
+            x.push_str(" mso-position-horizontal:left; mso-position-vertical:top; mso-position-horizontal-relative:char; mso-position-vertical-relative:line;");
+        }
         match self.wrap.as_str() {
             "behind" => x.push_str(" z-index:-2147483647;\">"),
             "infront" => x.push_str(" z-index:2147483647;\">"),
             mode @ ("" | "inline" | "square" | "through" | "tight" | "topAndBottom") => {
                 let wrap = if mode.is_empty() { "inline" } else { mode };
                 x.push_str(&format!(r#""><w10:wrap type="{wrap}""#));
-                if self.positioning == "absolute" {
+                if matches!(self.float.as_str(), "left" | "right") {
+                    x.push_str(r#" anchorx="margin""#);
+                } else if self.positioning == "absolute" {
                     x.push_str(r#" anchorx="page" anchory="page""#);
                 }
                 x.push_str("/>");
@@ -155,7 +166,13 @@ impl Story {
             frame.positioning = "absolute".into();
         }
         start(x);
-        x.push_str(r##"<v:shape type="#_x0000_t75" stroked="f" style=""##);
+        x.push_str(r##"<v:shape type="#_x0000_t75" stroked="f""##);
+        if !p.alt.is_empty() {
+            x.push_str(r#" alt=""#);
+            crate::docx::literal(x, &p.alt)?;
+            x.push('"');
+        }
+        x.push_str(r#" style=""#);
         frame.write(x)?;
         x.push_str(&format!(
             r#"<v:imagedata r:id="{id}" o:title=""/></v:shape></w:pict></w:r>"#

@@ -65,6 +65,7 @@ pub use template::Template;
 mod export;
 mod html;
 pub use export::HtmlOptions;
+pub use html::{HtmlImport, HtmlResolver};
 mod reader;
 pub use reader::ReadOptions;
 

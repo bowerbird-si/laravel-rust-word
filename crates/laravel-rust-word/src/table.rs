@@ -18,6 +18,8 @@ pub struct Table {
 /// A single table cell, e.g. `Cell::text(1600, "Item")`.
 #[derive(Default, Debug, Clone)]
 pub struct Cell {
+    /// Interpret the width in fiftieths of a percent.
+    pub percent: bool,
     /// Direct properties.
     pub format: crate::CellFormat,
     /// Width in twips.
@@ -83,8 +85,9 @@ impl Table {
                     return Err(invalid("table limit"));
                 }
                 x.push_str(&format!(
-                    r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
-                    c.width
+                    r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="{}"/>"#,
+                    c.width,
+                    if c.percent { "pct" } else { "dxa" }
                 ));
                 if c.span > 1 {
                     x.push_str(&format!(r#"<w:gridSpan w:val="{}"/>"#, c.span))

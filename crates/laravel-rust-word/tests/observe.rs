@@ -134,6 +134,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                 positioning: s(&f["positioning"]).into(),
                 wrap: s(&f["wrappingStyle"]).into(),
                 pixels: false,
+                float: String::new(),
             };
             Some(Box::new(laravel_rust_word::TextBox {
                 frame,
@@ -172,6 +173,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                     positioning: s(&f["positioning"]).into(),
                     wrap: s(&f["wrappingStyle"]).into(),
                     pixels: false,
+                    float: String::new(),
                 };
                 let mut pic = laravel_rust_word::Picture::new(&fs::read(file)?, frame)?;
                 pic.watermark = v["watermark"] == true;
@@ -277,6 +279,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                         .iter()
                         .map(|c| {
                             Ok::<_, io::Error>(laravel_rust_word::Cell {
+                                percent: false,
                                 format: {
                                     let f = &c["style"];
                                     let sides = ["Top", "Left", "Bottom", "Right"];
@@ -394,6 +397,7 @@ fn paragraph(v: &V) -> io::Result<Paragraph> {
                     None
                 },
                 rtl: f["rtl"] == true,
+                ltr: f["rtl"] == false,
                 hidden: f["hidden"] == true,
                 no_proof: f["noProof"] == true,
                 scale: f["scale"].as_i64().unwrap_or_default() as i16,
@@ -705,7 +709,17 @@ fn observe(v: &V) -> io::Result<V> {
         p.page.columns = page["colsNum"].as_u64().unwrap_or(1) as u16;
     }
     if let Some(html) = v["import"].as_str() {
-        d = Document::from_html(html)?
+        d = laravel_rust_word::HtmlImport {
+            resolve: Some(&|src| {
+                if src == "TILE" {
+                    std::fs::read(s(&v["image"]))
+                } else {
+                    Err(io::Error::other("image unavailable"))
+                }
+            }),
+            ..Default::default()
+        }
+        .read(html)?
     }
     let mut meta = json!({});
     let source = v["source"].as_str().map(fs::read).transpose()?;
@@ -912,7 +926,7 @@ fn batch() -> Result<(), Box<dyn std::error::Error>> {
     let file = fs::File::open(std::env::var("WORD_RECIPES")?)?;
     for line in io::BufReader::new(file).lines() {
         let v: V = serde_json::from_str(&line?)?;
-        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
+        let output=observe(&v).unwrap_or_else(|e|json!({"error":if e.to_string()=="inline checkbox"{"BadMethodCallException"}else if e.to_string()=="invalid line height"{"InvalidStyleException"}else if e.to_string()=="invalid object"{"InvalidObjectException"}else if matches!(e.to_string().as_str(),"invalid shape"|"invalid orientation"|"invalid vertical alignment"|"unknown paper size"|"invalid language"|"invalid control"|"invalid instruction"|"invalid shading pattern"|"invalid zoom"|"invalid editing mode"){"InvalidArgumentException"}else if matches!(e.to_string().as_str(),"unknown format"|"read-only format"|"no matching table row"|"no enclosing table"|"invalid story type"){"Exception"}else if e.kind()==io::ErrorKind::Unsupported{"NotImplementedException"}else{"native"}}));
         println!("OBS {output}");
     }
     Ok(())

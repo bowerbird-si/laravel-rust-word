@@ -33,84 +33,503 @@ fn style(f: &mut Font, s: &str) {
         }
     }
 }
-fn visit(
-    n: NodeRef<'_, Node>,
-    section: &mut Section,
-    current: &mut Option<usize>,
-    mut font: Font,
-    depth: usize,
-    budget: &mut usize,
-) -> io::Result<()> {
-    if depth > 128 || *budget == 0 {
-        return Err(invalid("HTML complexity limit"));
-    }
-    *budget -= 1;
-    let mut block = false;
-    let mut value = None;
-    match n.value() {
-        Node::Text(s) => value = Some(s.text.as_ref()),
-        Node::Element(el) => {
-            if el.attrs().count() > 256 {
-                return Err(invalid("HTML attributes limit"));
+fn twips(s: &str) -> i32 {
+    convert("cssToPoint", s)
+        .filter(|n| n.abs() <= 100000.)
+        .map(|n| (n * 20.).round() as i32)
+        .unwrap_or_default()
+}
+fn html_style(mut p: Option<&mut crate::Paragraph>, f: &mut Font, css: &str) {
+    style(f, css);
+    for decl in css.split(';') {
+        let Some((key, value)) = decl.split_once(':') else {
+            continue;
+        };
+        let k = key.trim().to_ascii_lowercase();
+        let v = value.trim();
+        match k.as_str() {
+            "font-family" => {
+                f.name = v
+                    .split(',')
+                    .next()
+                    .map(|n| n.trim_matches([' ', '\'', '"']).into())
             }
-            let tag = el.name();
-            match tag {
-                "script" | "style" | "head" | "template" | "iframe" | "object" => return Ok(()),
-                "b" | "strong" => font.bold = Some(true),
-                "i" | "em" => font.italic = Some(true),
-                "u" => font.underline = Some("single".into()),
-                "del" | "s" | "strike" => font.strike = Some(true),
-                "br" => value = Some("\n"),
-                "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "td" | "th" => {
-                    block = true;
-                    *current = Some(section.paragraphs.len());
-                    let p = section.paragraph();
-                    if let Some(depth) = tag.strip_prefix('h') {
-                        p.style = Some(format!("Heading{depth}"))
+            "font-variant" if v == "small-caps" => {
+                f.small_caps = Some(true);
+                f.all_caps = Some(false);
+            }
+            "background-color" => {
+                let col = v.trim_start_matches('#');
+                if rgb(col) {
+                    f.shading = Some(crate::Shading {
+                        fill: col.into(),
+                        ..Default::default()
+                    });
+                }
+            }
+            "letter-spacing" => f.spacing = i16::try_from(twips(v)).unwrap_or_default(),
+            "direction" => f.rtl = v == "rtl",
+            "display" => f.hidden = v == "none",
+            _ => {}
+        }
+        let Some(block) = p.as_deref_mut() else { continue };
+        let a = &mut block.format;
+        match k.as_str() {
+            "direction" => a.bidi = v == "rtl",
+            "text-indent" => {
+                a.indentation = Some(crate::Indentation {
+                    first_line: twips(v),
+                    ..Default::default()
+                })
+            }
+            "text-align" => a.alignment = if v == "justify" { "both" } else { v }.into(),
+            "line-height" => {
+                if let Ok(mut n) = v.trim_end_matches('%').parse::<f64>() {
+                    if v.ends_with('%') {
+                        n /= 100.;
+                    }
+                    if n > 0. && n <= 100. {
+                        a.line_height = Some(n);
                     }
                 }
-                "div" | "section" => {
-                    block = true;
-                    *current = None
-                }
-                _ => {}
             }
-            if let Some(css) = el.attr("style") {
-                style(&mut font, css)
+            "margin" => {
+                a.before = Some(twips(v));
+                a.after = a.before;
+            }
+            "margin-top" => a.before = Some(twips(v)),
+            "margin-bottom" => a.after = Some(twips(v)),
+            _ => {}
+        }
+    }
+}
+use crate::{Cell, FormField, Frame, ListItem, Paragraph, Picture, RowFormat, Table, TableFormat};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use scraper::ElementRef;
+use std::collections::HashMap;
+/// Resource resolver supplied by an importing application.
+pub type HtmlResolver<'a> = dyn Fn(&str) -> io::Result<Vec<u8>> + 'a;
+/// HTML import controls. No file or network resources are loaded by default.
+#[derive(Default)]
+pub struct HtmlImport<'a> {
+    /// Resolve external image references explicitly.
+    pub resolve: Option<&'a HtmlResolver<'a>>,
+    /// Skip inter-element blank text.
+    pub trim_blank_nodes: bool,
+    /// Optional literal substitution in image sources.
+    pub substitute: Option<(&'a str, &'a str)>,
+}
+struct Import<'a, 'b> {
+    options: &'a HtmlImport<'b>,
+    rules: HashMap<String, String>,
+    numbers: Vec<crate::Numbering>,
+    checks: usize,
+    budget: usize,
+    nodes: usize,
+}
+fn collect(n: NodeRef<'_, Node>) -> String {
+    n.descendants()
+        .filter_map(|v| v.value().as_text().map(|t| t.text.as_ref()))
+        .collect()
+}
+fn ensure<'a>(s: &'a mut Section, at: &mut Option<usize>) -> &'a mut Paragraph {
+    let i = *at.get_or_insert_with(|| {
+        s.paragraph();
+        s.paragraphs.len() - 1
+    });
+    &mut s.paragraphs[i]
+}
+fn width(v: Option<&str>, default: u32) -> u32 {
+    match v {
+        None => default,
+        Some(s) => {
+            if let Some(n) = s.strip_suffix('%') {
+                n.parse::<u32>().unwrap_or_default().saturating_mul(50)
+            } else {
+                s.parse::<u32>().unwrap_or_default().saturating_mul(15)
             }
         }
-        _ => {}
     }
-    if let Some(text) = value {
-        if current.is_none() && text.trim().is_empty() {
-            return Ok(());
-        }
-        let i = *current.get_or_insert_with(|| {
-            section.paragraph();
-            section.paragraphs.len() - 1
-        });
-        section.paragraphs[i].push(text, font);
-        return Ok(());
-    }
-    for child in n.children() {
-        visit(child, section, current, font.clone(), depth + 1, budget)?
-    }
-    if block {
-        *current = None
-    }
-    Ok(())
 }
 impl Document {
-    /// Import HTML5, e.g. `Document::from_html("<p>Hello<br>World")?`.
+    /// Parse HTML with scripting and external resources disabled.
     pub fn from_html(source: &str) -> io::Result<Self> {
-        if source.len() > 32 << 20 || source.matches('<').count() > 500_000 {
+        HtmlImport::default().read(source)
+    }
+}
+impl HtmlImport<'_> {
+    /// Read a complete document or fragment using the HTML5 parser.
+    pub fn read(&self, source: &str) -> io::Result<Document> {
+        if source.len() > 32 << 20 || source.matches('<').count() > 500000 {
             return Err(invalid("HTML input limit"));
         }
         let dom = Html::parse_document(source);
-        let mut d = Self::default();
-        let s = d.section();
-        let mut budget = 1_000_000;
-        visit(*dom.root_element(), s, &mut None, Font::default(), 0, &mut budget)?;
+        let root = dom.root_element();
+        let mut state = Import {
+            options: self,
+            rules: HashMap::new(),
+            numbers: Vec::new(),
+            checks: 0,
+            budget: 128 << 20,
+            nodes: 1_000_000,
+        };
+        for node in root
+            .descendants()
+            .filter_map(ElementRef::wrap)
+            .filter(|n| n.value().name() == "style")
+        {
+            for rule in collect(*node).split('}') {
+                if let Some((selector, css)) = rule.split_once('{') {
+                    state.rules.insert(selector.trim().into(), css.into());
+                }
+            }
+        }
+        let mut d = Document::default();
+        state.visit(*root, d.section(), &mut None, Font::default(), 0, None)?;
+        d.numbering = state.numbers;
         Ok(d)
+    }
+    /// Append a fragment to an existing section by index.
+    pub fn append(&self, d: &mut Document, index: usize, source: &str) -> io::Result<()> {
+        let doc = self.read(source)?;
+        let s = d
+            .sections
+            .get_mut(index)
+            .ok_or_else(|| invalid("missing import target"))?;
+        d.numbering.extend(doc.numbering);
+        for section in doc.sections {
+            s.paragraphs.extend(section.paragraphs);
+        }
+        Ok(())
+    }
+}
+impl Import<'_, '_> {
+    fn charge(&mut self, cost: usize) -> io::Result<()> {
+        self.budget = self
+            .budget
+            .checked_sub(cost)
+            .ok_or_else(|| invalid("HTML budget"))?;
+        Ok(())
+    }
+    fn image(&mut self, el: ElementRef<'_>, css: &str, p: &mut Paragraph) -> io::Result<()> {
+        let mut src = el.attr("src").unwrap_or_default().to_owned();
+        if let Some((find, repl)) = self.options.substitute.filter(|v| !v.0.is_empty()) {
+            self.charge(src.matches(find).count().saturating_mul(repl.len()))?;
+            src = src.replace(find, repl);
+        }
+        let data = if src.starts_with("data:image/") {
+            let (prefix, data) = src
+                .split_once(',')
+                .filter(|(k, v)| k.ends_with(";base64") && v.len() <= 24 << 20)
+                .ok_or_else(|| invalid("invalid image data"))?;
+            let _ = prefix;
+            STANDARD.decode(data).map_err(|_| invalid("invalid image data"))?
+        } else if let Some(resolve) = self.options.resolve {
+            resolve(&src)?
+        } else {
+            if let Some(alt) = el.attr("alt") {
+                p.push(alt, Font::default());
+            }
+            return Ok(());
+        };
+        self.charge(data.len())?;
+        let size = |k: &str| {
+            let v = el.attr(k).unwrap_or_default();
+            if let Some(n) = v.strip_suffix("pt") {
+                n.parse::<f64>().unwrap_or_default() * 4. / 3.
+            } else {
+                v.trim_end_matches("px").parse::<f64>().unwrap_or_default()
+            }
+        };
+        let (w, h) = (size("width"), size("height"));
+        let mut frame = Frame {
+            width: w,
+            height: h,
+            pixels: w > 0. || h > 0.,
+            ..Default::default()
+        };
+        for decl in css.split(';') {
+            if let Some((k, v)) = decl.split_once(':')
+                && k.trim() == "float"
+                && matches!(v.trim(), "left" | "right")
+            {
+                frame.positioning = "relative".into();
+                frame.wrap = "tight".into();
+                frame.float = v.trim().into();
+            }
+        }
+        let mut pic = Picture::new(&data, frame)?;
+        pic.alt = el.attr("alt").unwrap_or_default().into();
+        p.picture = Some(pic);
+        Ok(())
+    }
+    fn visit(
+        &mut self,
+        n: NodeRef<'_, Node>,
+        s: &mut Section,
+        at: &mut Option<usize>,
+        mut f: Font,
+        depth: usize,
+        mut list: Option<(usize, u8)>,
+    ) -> io::Result<()> {
+        if depth > 128 || self.nodes == 0 {
+            return Err(invalid("HTML complexity limit"));
+        }
+        self.nodes -= 1;
+        if let Node::Text(text) = n.value() {
+            if (at.is_none() || self.options.trim_blank_nodes) && text.text.trim().is_empty() {
+                return Ok(());
+            }
+            self.charge(text.text.len() + f.lang.len() + f.name.as_ref().map_or(0, String::len))?;
+            ensure(s, at).push(&text.text, f);
+            return Ok(());
+        }
+        let mut block = false;
+        if let Some(el) = ElementRef::wrap(n) {
+            if el.value().attrs().count() > 256 {
+                return Err(invalid("HTML attributes limit"));
+            }
+            let tag = el.value().name();
+            let mut css = String::new();
+            for selector in std::iter::once(tag.to_owned())
+                .chain(el.value().classes().map(|c| format!(".{c}")))
+                .chain(el.attr("id").map(|id| format!("#{id}")))
+            {
+                if let Some(v) = self.rules.get(&selector) {
+                    if css.len() + v.len() > self.budget {
+                        return Err(invalid("HTML style limit"));
+                    }
+                    css.push_str(v);
+                    css.push(';');
+                }
+            }
+            css.push_str(el.attr("style").unwrap_or_default());
+            self.charge(css.len())?;
+            if let Some(lang) = el.attr("lang") {
+                f.lang = lang.into();
+            }
+            match tag {
+                "head" | "script" | "style" | "template" | "iframe" | "object" => return Ok(()),
+                "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    if css.replace(' ', "").contains("page-break-after:always") {
+                        s.page_break();
+                    }
+                    block = true;
+                    *at = Some(s.paragraphs.len());
+                    let p = s.paragraph();
+                    if let Some(num) = tag.strip_prefix('h') {
+                        p.style = Some(format!("Heading{num}"));
+                    }
+                    if tag == "li"
+                        && let Some((id, level)) = list
+                    {
+                        p.list = Some(ListItem {
+                            name: format!("HTML{id}"),
+                            level,
+                            ..Default::default()
+                        });
+                    }
+                }
+                "div" | "section" | "blockquote" | "header" | "footer" => {
+                    block = true;
+                    *at = None;
+                }
+                "ol" | "ul" => {
+                    block = true;
+                    *at = None;
+                    if let Some((id, level)) = list {
+                        if level >= 8 {
+                            return Err(invalid("list depth"));
+                        }
+                        list = Some((id, level + 1));
+                    } else {
+                        let id = self.numbers.len() + 1;
+                        let mut a = crate::numbering::preset(if tag == "ol" { 9 } else { 3 });
+                        if tag == "ol" {
+                            a.levels[0].format = match el.attr("type") {
+                                Some("a") => "lowerLetter",
+                                Some("A") => "upperLetter",
+                                Some("i") => "lowerRoman",
+                                Some("I") => "upperRoman",
+                                _ => "decimal",
+                            }
+                            .into();
+                            a.levels[0].start =
+                                el.attr("start").and_then(|v| v.parse().ok()).filter(|v| *v > 0);
+                        }
+                        a.name = format!("HTML{id}");
+                        self.numbers.push(a);
+                        list = Some((id, 0));
+                    }
+                }
+                "table" => {
+                    *at = None;
+                    return self.table(el, s, f, depth);
+                }
+                "img" => return self.image(el, &css, ensure(s, at)),
+                "input" => {
+                    if el.attr("type") == Some("checkbox") {
+                        if at.is_some() {
+                            return Err(invalid("inline checkbox"));
+                        }
+                        s.paragraph().form = Some(FormField {
+                            kind: "checkbox".into(),
+                            name: format!("checkbox{}", self.checks),
+                            value: if el.attr("checked") == Some("true") {
+                                "1"
+                            } else {
+                                ""
+                            }
+                            .into(),
+                            ..Default::default()
+                        });
+                        self.checks += 1;
+                    }
+                    return Ok(());
+                }
+                "br" => {
+                    ensure(s, at).line_break();
+                    return Ok(());
+                }
+                "hr" => {
+                    *at = None;
+                    let p = s.paragraph();
+                    p.format = crate::ParagraphFormat {
+                        before: Some(120),
+                        after: Some(120),
+                        line_height: Some(1.),
+                        border_bottom_size: 1,
+                        ..Default::default()
+                    };
+                    p.push(
+                        "",
+                        Font {
+                            size: Some(3.),
+                            ..Default::default()
+                        },
+                    );
+                    return Ok(());
+                }
+                "b" | "strong" => f.bold = Some(true),
+                "i" | "em" => f.italic = Some(true),
+                "sup" => f.vertical = Some("superscript".into()),
+                "sub" => f.vertical = Some("subscript".into()),
+                "u" => f.underline = Some("single".into()),
+                "ruby" => {
+                    let mut r = crate::Ruby::default();
+                    for c in n.children() {
+                        match c.value().as_element().map(|v| v.name()) {
+                            Some("rt") => r.annotation = collect(c),
+                            Some("rp") => {}
+                            _ => r.base.push_str(&collect(c)),
+                        }
+                    }
+                    ensure(s, at).ruby = Some(r);
+                    return Ok(());
+                }
+                "a" => {
+                    let href = el.attr("href").filter(|v| !v.is_empty()).unwrap_or("#");
+                    let internal = href.starts_with('#') && href.len() > 1;
+                    let l = crate::Link {
+                        target: if internal { &href[1..] } else { href }.into(),
+                        internal,
+                    };
+                    html_style(None, &mut f, &css);
+                    let p = ensure(s, at);
+                    p.push(&collect(n), f);
+                    if l.destination().is_ok()
+                        && let Some(r) = p.runs.last_mut()
+                    {
+                        r.link = Some(l);
+                        r.html_link = true;
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
+            html_style(at.and_then(|i| s.paragraphs.get_mut(i)), &mut f, &css);
+        }
+        for c in n.children() {
+            self.visit(c, s, at, f.clone(), depth + 1, list)?;
+        }
+        if block {
+            *at = None;
+        }
+        Ok(())
+    }
+    fn table(&mut self, el: ElementRef<'_>, s: &mut Section, f: Font, depth: usize) -> io::Result<()> {
+        let pct = el.attr("width").is_some_and(|v| v.ends_with('%'));
+        let w = width(el.attr("width"), 0);
+        let mut t = Table {
+            format: Some(TableFormat {
+                width: w,
+                unit: if pct { "pct" } else { "dxa" }.into(),
+                layout: "autofit".into(),
+                cell_spacing: el.attr("cellspacing").map(|v| width(Some(v), 0)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        for row in el
+            .descendants()
+            .filter_map(ElementRef::wrap)
+            .filter(|v| v.value().name() == "tr")
+        {
+            if row
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .find(|v| v.value().name() == "table")
+                != Some(el)
+            {
+                continue;
+            }
+            let mut cells = Vec::new();
+            for c in row
+                .child_elements()
+                .filter(|v| matches!(v.value().name(), "td" | "th"))
+            {
+                let mut cell = Cell {
+                    width: width(c.attr("width"), w),
+                    percent: pct,
+                    span: c.attr("colspan").and_then(|v| v.parse().ok()).unwrap_or_default(),
+                    ..Default::default()
+                };
+                cell.format.vertical = c.attr("valign").unwrap_or_default().into();
+                if let Some(bg) = c
+                    .attr("bgcolor")
+                    .map(|s| s.trim_start_matches('#'))
+                    .filter(|v| rgb(v))
+                {
+                    cell.format.shading = Some(crate::Shading {
+                        fill: bg.into(),
+                        ..Default::default()
+                    });
+                }
+                for decl in c.attr("style").unwrap_or_default().split(';') {
+                    if let Some((k, v)) = decl.split_once(':')
+                        && k.trim() == "padding"
+                    {
+                        cell.format.padding = [u32::try_from(twips(v.trim())).ok(); 4];
+                    }
+                }
+                let mut tmp = Section::default();
+                let mut at = None;
+                for v in c.children() {
+                    self.visit(v, &mut tmp, &mut at, f.clone(), depth + 1, None)?;
+                }
+                cell.content = tmp.paragraphs;
+                cells.push(cell);
+            }
+            t.rows.push(cells);
+            t.row_formats.push(RowFormat {
+                header: row
+                    .parent()
+                    .and_then(ElementRef::wrap)
+                    .is_some_and(|p| p.value().name() == "thead"),
+                ..Default::default()
+            });
+        }
+        s.paragraph().table = Some(t);
+        Ok(())
     }
 }
