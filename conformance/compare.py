@@ -1,6 +1,6 @@
 """Compare trusted Word recipes and normalized observations. Run from a package root."""
 import argparse
-from corrections import html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
+from corrections import html_reader,html_input, html_writer, word_reader, standard_tables, difference, literal_clone, block_range
 import collections
 import json
 import os
@@ -170,7 +170,7 @@ def read_elements(blocks,kind):
                 child={"kind":"Text","Text":text}
                 for k,v in zip(("isBold","isItalic","getSize","getColor","change"),(bold,italic,size,color,change)):
                     if v:
-                        child[k]=v
+                        child[k]=f"{v:g}" if kind=="HTML" and k=="getSize" else v
                 children.append(child)
         return children
     result=[]
@@ -179,6 +179,9 @@ def read_elements(blocks,kind):
             rows=[]
             for row in p["rows"]:
                 cells=[{"kind":"Cell","Width":str(w),"Elements":read_elements(el,kind)} for w,el in row]
+                if kind=="HTML":
+                    for cell in cells:
+                        del cell["Width"]
                 rows.append({"kind":"Row","Cells":cells})
             result.append({"kind":"Table","Rows":rows})
             continue
@@ -199,7 +202,9 @@ def read_elements(blocks,kind):
             children.append({"kind":"TextBox","Elements":read_elements(p["box"],kind)})
         if p["math"]:
             children.append({"kind":"Formula","Atoms":p["math"]})
-        if p["heading"] is not None:
+        if kind=="HTML" and p["plain"] and len(children)==1 and children[0]["kind"]=="Text":
+            result.append(children[0])
+        elif p["heading"] is not None:
             result.append({"kind":"Title","Depth":str(p["heading"]),"Text":text})
         elif not children and not p["skipped"]:
             result.append({"kind":"TextBreak"})
@@ -559,7 +564,10 @@ def run(lang, cases, expected, report, samples):
                 suffix = {"ODText": "odt", "RTF": "rtf"}.get(case.get("format"), "docx")
                 (samples / (lang + "-" + case["id"] + "." + suffix)).write_bytes(file.read_bytes())
             want,read_rules=word_reader(case,want)
-            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + html_input(case,want)
+            if case.get("read")=="HTML" and case.get("input")=="plain" and want=={"kind":"PhpWord","Sections":[{"kind":"Section"}]}:
+                want["Sections"][0]["Elements"]=[{"kind":"Text","Text":"plain"}]
+                read_rules.append("html-body-text")
+            rules = standard_tables(want) + clone_rules + block_rules + read_rules + html_writer(case,want) + html_input(case,want) + html_reader(case,want)
             details = {"rules":rules} if rules else {}
             try:
                 got = normalize(rec, meta, file)

@@ -897,7 +897,7 @@ fn observe(v: &V) -> io::Result<V> {
             };
             meta["inspect"] = json!({"Settings.Zoom":zoom,"DocInfo.Title":doc.properties.title,"DocInfo.Creator":doc.properties.creator,"DocInfo.Subject":doc.properties.subject});
         }
-        if v["read"] == "Word2007" {
+        if v["read"] == "Word2007" || v["read"] == "HTML" {
             meta["structure"] = json!(observed_sections(&doc));
             return Ok(meta);
         }
@@ -967,7 +967,7 @@ fn observed_blocks(ps: &[Paragraph]) -> Vec<V> {
  let ruby=p.ruby.as_ref().map(|r|json!([r.base,r.annotation]));
  let inner=p.text_box.as_ref().map(|b|observed_blocks(&b.content));
  let atoms=p.formula.iter().map(|a|match a{Atom::Fraction(n,d)=>json!(["fraction",n,d]),Atom::Identifier(s)=>json!(["id",s,""]),Atom::Operator(s)=>json!(["op",s,""]),Atom::Number(s)=>json!(["num",s,""]),Atom::Power(n,d)=>json!(["power",n,d])}).collect::<Vec<_>>();
- json!({"runs":observed_runs(&p.runs),"rows":rows,"page":p.page_break,"level":level,"heading":p.heading,"picture":p.picture.is_some(),"skipped":p.skipped_image,"ruby":ruby,"field":p.preserve,"math":atoms,"box":inner})
+ json!({"plain":p.plain_text,"runs":observed_runs(&p.runs),"rows":rows,"page":p.page_break,"level":level,"heading":p.heading,"picture":p.picture.is_some(),"skipped":p.skipped_image,"ruby":ruby,"field":p.preserve,"math":atoms,"box":inner})
  }).collect()
 }
 fn observed_sections(d: &Document) -> Vec<V> {

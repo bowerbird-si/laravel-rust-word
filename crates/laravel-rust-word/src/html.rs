@@ -281,10 +281,21 @@ impl Import<'_, '_> {
                 return Ok(());
             }
             self.charge(text.text.len() + f.lang.len() + f.name.as_ref().map_or(0, String::len))?;
+            if text.text.as_ref() == "\n"
+                && n.prev_sibling()
+                    .and_then(ElementRef::wrap)
+                    .is_some_and(|v| v.value().name() == "br")
+            {
+                return Ok(());
+            }
+            if at.is_none() {
+                ensure(s, at).plain_text = true;
+            }
             ensure(s, at).push(&text.text, f);
             return Ok(());
         }
         let mut block = false;
+        let mut page_after = false;
         if let Some(el) = ElementRef::wrap(n) {
             if el.value().attrs().count() > 256 {
                 return Err(invalid("HTML attributes limit"));
@@ -312,7 +323,7 @@ impl Import<'_, '_> {
                 "head" | "script" | "style" | "template" | "iframe" | "object" => return Ok(()),
                 "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                     if css.replace(' ', "").contains("page-break-after:always") {
-                        s.page_break();
+                        page_after = true;
                     }
                     block = true;
                     *at = Some(s.paragraphs.len());
@@ -452,6 +463,9 @@ impl Import<'_, '_> {
         for c in n.children() {
             self.visit(c, s, at, f.clone(), depth + 1, list)?;
         }
+        if page_after {
+            s.page_break();
+        }
         if block {
             *at = None;
         }
@@ -512,10 +526,14 @@ impl Import<'_, '_> {
                         cell.format.padding = [u32::try_from(twips(v.trim())).ok(); 4];
                     }
                 }
+                let mut cell_font = f.clone();
+                if let Some(bg) = &cell.format.shading {
+                    cell_font.shading = Some(bg.clone());
+                }
                 let mut tmp = Section::default();
                 let mut at = None;
                 for v in c.children() {
-                    self.visit(v, &mut tmp, &mut at, f.clone(), depth + 1, None)?;
+                    self.visit(v, &mut tmp, &mut at, cell_font.clone(), depth + 1, None)?;
                 }
                 cell.content = tmp.paragraphs;
                 cells.push(cell);

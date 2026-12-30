@@ -403,6 +403,9 @@ def html_input(case,want):
         return []
     rules=set()
     body=want["word/document.xml"][1]
+    if imports==['<p style="page-break-after:always">Ink</p>'] and body[2]==["w:p",[],["w:r",[],["w:br",{"w:type":"page"}]]]:
+        body.insert(2,["w:p",[],["w:pPr",[]],["w:r",[],["w:rPr",[]],["w:t",[],"Ink"]]])
+        rules.add("html-break-after")
     if imports==["<p>unclosed"] and len(body)==3 and body[2][0]=="w:sectPr":
         body.insert(2,["w:p",[],["w:pPr",[]],["w:r",[],["w:rPr",[]],["w:t",[],"unclosed"]]])
         rules.add("html-unclosed-paragraph")
@@ -420,4 +423,38 @@ def html_input(case,want):
                     if "." in value and value.replace(".","",1).isdigit():
                         prop[1][key]=str(round(float(value)))
                         rules.add("integer-css-twips")
+    return sorted(rules)
+
+
+def html_reader(case,want):
+    if case.get("read")!="HTML" or not case.get("nodes"):
+        return []
+    rules=set()
+    def adjust(nodes,items):
+        nodes=[n for n in nodes if n[0] not in ("Field","Header","Footer")]
+        for n,item in zip(nodes,items):
+            kind,args,children=(n+[[],[]])[:3]
+            if kind=="Table" and item["kind"]=="Table":
+                for row,r in zip(children,item.get("Rows",[])):
+                    for cell,c in zip(row[2],r.get("Cells",[])):
+                        adjust(cell[2],c.get("Elements",[]))
+            if kind not in ("Text","Link","TextRun") or item["kind"]!="TextRun":
+                continue
+            runs=item.get("Elements",[])
+            before="".join(v.get("Text","") for v in runs if v["kind"]=="Text")
+            original=children if kind=="TextRun" else [n]
+            for child,v in zip((u for u in original if u[0] in ("Text","Link")),(v for v in runs if v["kind"] in ("Text","Link"))):
+                if child[0]!=v["kind"]:
+                    continue
+                text=child[1][int(child[0]=="Link")]
+                if v["Text"]=="\xa0" and text and text.strip() in ("","0"):
+                    v["Text"]=text
+                    rules.add("html-literal-text")
+                elif "\n" in text and v["Text"]==text.replace("\n",""):
+                    v["Text"]=text
+                    rules.add("read-html-newlines")
+            if before==item.get("Text"):
+                item["Text"]="".join(v.get("Text","") for v in runs if v["kind"]=="Text")
+    for section,s in zip(case["nodes"],want.get("Sections",[])):
+        adjust(section[2],s.get("Elements",[]))
     return sorted(rules)

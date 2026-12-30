@@ -85,7 +85,7 @@ impl ParagraphFormat {
         }
         if self.border_bottom_size != 0 {
             x.push_str(&format!(
-                r#"<w:pBdr><w:bottom w:val="single" w:sz="{}"/></w:pBdr>"#,
+                r#"<w:pBdr><w:bottom w:color="000000" w:val="single" w:sz="{}"/></w:pBdr>"#,
                 self.border_bottom_size
             ));
         }

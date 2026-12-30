@@ -127,6 +127,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Text imported directly without a run or paragraph wrapper.
+    pub plain_text: bool,
     /// A drawing was encountered with image loading disabled.
     pub skipped_image: bool,
     /// Standalone shape or connector.

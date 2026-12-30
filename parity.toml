@@ -813,3 +813,24 @@ upstream = "HTML note references"
 status = "diverged"
 reason = "Writes more than PHP. Give each footnote paragraph the target ID used by its link."
 core = false
+
+[[ability]]
+id = "html-body-text"
+upstream = "HTML html-body-text"
+status = "diverged"
+reason = "Reads more than PHP. Keep bare text without a body tag."
+core = false
+
+[[ability]]
+id = "html-break-after"
+upstream = "HTML html-break-after"
+status = "diverged"
+reason = "Reads more than PHP. Keep the paragraph and place its CSS page break after its content."
+core = false
+
+[[ability]]
+id = "read-html-newlines"
+upstream = "HTML text nodes"
+status = "diverged"
+reason = "Reads more than PHP. Preserve embedded newlines inside text nodes."
+core = false
