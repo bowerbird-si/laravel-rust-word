@@ -40,3 +40,4 @@ mod odparts;
 mod odt;
 
 mod rtf;
+mod legacy;
