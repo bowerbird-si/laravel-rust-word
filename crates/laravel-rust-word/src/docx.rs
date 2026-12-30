@@ -33,7 +33,7 @@ fn prop(x: &mut String, tag: &str, value: Option<&str>) -> io::Result<()> {
     }
     Ok(())
 }
-fn font(x: &mut String, f: &Font) -> io::Result<()> {
+pub(crate) fn font(x: &mut String, f: &Font) -> io::Result<()> {
     x.push_str("<w:rPr>");
     prop(x, "rStyle", f.style.as_deref())?;
     if let Some(name) = &f.name {
@@ -67,8 +67,14 @@ fn font(x: &mut String, f: &Font) -> io::Result<()> {
     x.push_str("</w:rPr>");
     Ok(())
 }
-fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize) -> io::Result<()> {
+pub(crate) fn paragraphs(x: &mut String, ps: &[Paragraph], mut id: usize, depth: usize) -> io::Result<()> {
     for p in ps {
+        if let Some(table) = &p.table {
+            table.write(x, depth)?;
+            if p.runs.is_empty() && p.formula.is_empty() && p.chart.is_none() {
+                continue;
+            }
+        }
         if x.len() > MAX {
             return Err(invalid("output exceeds 128 MiB"));
         }
@@ -159,7 +165,7 @@ impl Document {
         let mut body = DOCSTART.to_owned();
         let mut charts = 0;
         for (i, s) in self.sections.iter().enumerate() {
-            paragraphs(&mut body, &s.paragraphs, charts)?;
+            paragraphs(&mut body, &s.paragraphs, charts, 0)?;
             for chart in s.paragraphs.iter().filter_map(|p| p.chart.as_ref()) {
                 charts += 1;
                 if parts.len() >= 4093 {
@@ -193,7 +199,7 @@ impl Document {
                 if ps.iter().any(|p| p.chart.is_some()) {
                     return Err(invalid("chart in running story"));
                 }
-                paragraphs(&mut x, ps, 0)?;
+                paragraphs(&mut x, ps, 0, 0)?;
                 x.push_str(&format!("</w:{root}>"));
                 total += x.len();
                 if total > MAX {

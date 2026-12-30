@@ -49,3 +49,6 @@ pub use math::Atom;
 mod adapter;
 #[cfg(feature = "laravel")]
 pub use adapter::WordConfig;
+mod table;
+pub use table::{Cell, Table};
+mod complex;

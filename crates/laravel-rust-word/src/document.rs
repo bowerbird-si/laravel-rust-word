@@ -1,4 +1,5 @@
 //! Document-owned sections, paragraphs and direct formatting.
+use crate::Table;
 /// PhpWord document. Start with `Document::default()`.
 #[derive(Default, Debug, Clone)]
 pub struct Document {
@@ -73,6 +74,8 @@ impl Section {
 /// A TextRun. Use `Paragraph::default()` for an empty paragraph.
 #[derive(Default, Debug, Clone)]
 pub struct Paragraph {
+    /// Optional table block preceding the paragraph content.
+    pub table: Option<Table>,
     /// Ordered Office Math expression.
     pub formula: Vec<crate::Atom>,
     /// Optional inline DrawingML chart.
